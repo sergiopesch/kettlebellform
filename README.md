@@ -179,7 +179,7 @@ Run `npm run test:e2e:install` once after a fresh checkout, then `npm run verify
 
 ## DevOps
 
-- GitHub Actions runs on Ubuntu 24.04, asserts exact Node 24.18.1, npm 11.16.0, and Python 3.12.13 before installation, uses read-only repository permissions without persisted checkout credentials, and runs the full quality, three-browser, build, and complete dependency-audit gates on pull requests and `master`.
+- GitHub Actions runs on Ubuntu 24.04, asserts exact Node 24.18.1, npm 11.16.0, and Python 3.12.13 before installation, uses read-only repository permissions without persisted checkout credentials, and runs the full quality, three-browser, build, and complete dependency-audit gates on pushes and pull requests targeting `main` or `master`.
 - CodeQL scans JavaScript and TypeScript on pull requests, pushes, a weekly schedule, and manual runs.
 - Dependabot groups weekly npm and GitHub Actions updates.
 - CI uploads the verified production build and coverage report for seven days.
