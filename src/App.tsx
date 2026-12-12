@@ -1,13 +1,14 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   Activity,
+  ArrowLeft,
   ArrowRight,
+  Box,
   Camera,
   Check,
   ChevronDown,
   ChevronsRight,
   CircleAlert,
-  CircleCheck,
   Film,
   Gauge,
   Info,
@@ -26,6 +27,7 @@ import {
   X
 } from "lucide-react";
 import { ErrorBoundary } from "./components/ErrorBoundary";
+import framingExample from "./assets/demo-swing.webp";
 import { usePoseCoach, type CameraFacingMode } from "./hooks/usePoseCoach";
 import { useSpokenFramingCoach } from "./hooks/useSpokenFramingCoach";
 import {
@@ -34,15 +36,17 @@ import {
   getCoachVoiceProfile,
   type VoiceProfileId
 } from "./lib/coachVoiceProfiles";
+import type { Rep } from "./lib/repReview";
+import { MIN_FRAME_CONFIDENCE, singleWristPreview } from "./lib/swingAnalyzer";
 import { getFramingCue } from "./lib/framingCoach";
 import type {
   AnalysisFrame,
   AnatomyLayerId,
   AnatomyLayerState,
-  CoachSettings,
-  FeedbackSignal
+  CoachSettings
 } from "./types";
 
+const SwingLab = lazy(() => import("./components/SwingLab"));
 const PoseScene = lazy(() =>
   import("./components/PoseScene").then((module) => ({ default: module.PoseScene }))
 );
@@ -63,7 +67,7 @@ const defaultAnatomyLayers: AnatomyLayerState = {
   body: true,
   muscles: false,
   skeleton: true,
-  gaussian: false
+  trail: false
 };
 
 const focusLabels: Record<CoachSettings["goal"], string> = {
@@ -86,12 +90,24 @@ function formatTime(totalSeconds: number): string {
   return `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
 }
 
+// Only the public example has a URL. Leave private clips and camera reviews in memory.
+function setAnatomyRoute(open: boolean) {
+  const url = new URL(window.location.href);
+  if (open) url.searchParams.set("view", "anatomy");
+  else if (url.searchParams.get("view") === "anatomy") url.searchParams.delete("view");
+  else return;
+  window.history.replaceState(window.history.state, "", url);
+}
+
 export default function App() {
   const [settings, setSettings] = useState<CoachSettings>(defaultSettings);
   const [anatomyLayers, setAnatomyLayers] = useState<AnatomyLayerState>(defaultAnatomyLayers);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [movementOpen, setMovementOpen] = useState(false);
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
+  const [reviewTarget, setReviewTarget] = useState(0);
+  const [cameraFacingMode, setCameraFacingMode] = useState<CameraFacingMode>("environment");
+  const [replays, setReplays] = useState<Rep[] | null>(null);
   const [clipOpen, setClipOpen] = useState(false);
   const previousSourceRef = useRef<"camera" | "demo" | null>(null);
   const clipTriggerRef = useRef<HTMLButtonElement | null>(null);
@@ -103,23 +119,60 @@ export default function App() {
     setClipOpen(false);
   }, []);
 
-  const coach = usePoseCoach(settings, anatomyLayers);
+  const coach = usePoseCoach(settings, anatomyLayers, {
+    target: reviewTarget,
+    onComplete: setReplays
+  });
+  const { getReplays, endSession, startDemo } = coach;
+  const readInitialRoute = useRef(false);
+  useLayoutEffect(() => {
+    if (readInitialRoute.current) return;
+    readInitialRoute.current = true;
+    if (new URLSearchParams(window.location.search).get("view") === "anatomy") startDemo();
+  }, [startDemo]);
+  const finishReview = useCallback(() => {
+    const reps = getReplays();
+    if (reps.length) {
+      setReplays(reps);
+      endSession();
+    }
+  }, [endSession, getReplays]);
   const sessionActive =
-    coach.mode === "requesting" ||
-    coach.mode === "live" ||
-    coach.mode === "demo" ||
-    coach.mode === "paused";
+    coach.mode === "requesting" || coach.mode === "live" || coach.mode === "demo" || coach.mode === "paused";
   const requestingCamera = coach.mode === "requesting";
   const paused = coach.mode === "paused";
   const demo = coach.source === "demo";
-  const liveGuidanceEvidenceValid =
-    coach.source !== "camera" || coach.livePoseState === "tracked";
+  const labOpen = demo || replays !== null;
+  useEffect(() => {
+    if (labOpen || requestingCamera) {
+      document.getElementById("main-content")?.focus({ preventScroll: true });
+      document.documentElement.scrollTop = 0;
+    }
+  }, [labOpen, requestingCamera]);
+
+  const showSetup = () => {
+    if (clipOpen) setClipOpen(false);
+    if (demo) {
+      setAnatomyRoute(false);
+      endSession();
+    }
+    setReplays(null);
+    document.documentElement.scrollTop = 0;
+  };
+  const showExample = () => {
+    if (labOpen) return;
+    setClipOpen(false);
+    setAnatomyRoute(true);
+    startDemo();
+  };
+  const liveGuidanceEvidenceValid = coach.source !== "camera" || coach.livePoseState === "tracked";
   const framingCue = useMemo(
-    () => getFramingCue(coach.analysis?.landmarks, {
-      mirrored: coach.cameraOptics?.mirrored ?? false,
-      aspectRatio: coach.cameraOptics?.aspectRatio,
-      requireSideView: settings.sideView
-    }),
+    () =>
+      getFramingCue(coach.analysis?.landmarks, {
+        mirrored: coach.cameraOptics?.mirrored ?? false,
+        aspectRatio: coach.cameraOptics?.aspectRatio,
+        requireSideView: settings.sideView
+      }),
     [
       coach.analysis?.landmarks,
       coach.cameraOptics?.aspectRatio,
@@ -132,15 +185,9 @@ export default function App() {
     sessionActive: coach.source !== null,
     guidanceEvidenceValid: liveGuidanceEvidenceValid,
     guidanceEvidenceEpoch: coach.liveGuidanceEpoch,
-    motionActive:
-      coach.source === "camera" &&
-      coach.analysis !== null &&
-      coach.analysis.phase !== "waiting",
+    motionActive: coach.source === "camera" && coach.analysis !== null && coach.analysis.phase !== "waiting",
     automatic:
-      coach.source === "camera" &&
-      coach.mode === "live" &&
-      liveGuidanceEvidenceValid &&
-      !coach.isCalibrating
+      coach.source === "camera" && coach.mode === "live" && liveGuidanceEvidenceValid && !coach.isCalibrating
   });
   const disableVoiceCoach = voiceCoach.disable;
 
@@ -150,17 +197,17 @@ export default function App() {
         disableVoiceCoach();
       }
       previousSourceRef.current = coach.source;
-      setElapsedSeconds(coach.source === "demo" ? 102 : 0);
+      setElapsedSeconds(0);
     }
   }, [coach.source, disableVoiceCoach]);
 
   useEffect(() => {
-    if (!sessionActive || paused) {
+    if (!sessionActive || paused || demo) {
       return;
     }
     const timer = window.setInterval(() => setElapsedSeconds((value) => value + 1), 1_000);
     return () => window.clearInterval(timer);
-  }, [paused, sessionActive]);
+  }, [paused, sessionActive, demo]);
 
   useEffect(() => {
     if (!clipOpen && restoreClipFocusRef.current) {
@@ -186,37 +233,77 @@ export default function App() {
       </a>
 
       <header className="app-header">
-        <a className="brand" href="#main-content" aria-label="KB Form home">
+        <a className="brand" href="#main-content" aria-label="KB Form workspace">
           <ChevronsRight className="brand-mark" aria-hidden="true" />
           <span>KB FORM</span>
         </a>
 
+        {(!sessionActive || demo) && (
+          <nav aria-label="Training modes" className="training-modes">
+            <button
+              type="button"
+              aria-pressed={!clipOpen && !labOpen}
+              disabled={coach.clipBusy}
+              onClick={showSetup}
+            >
+              <Camera /> Live coach
+            </button>
+            <button
+              ref={clipTriggerRef}
+              type="button"
+              aria-pressed={clipOpen}
+              onClick={() => {
+                if (!clipOpen) {
+                  showSetup();
+                  openClip();
+                }
+              }}
+            >
+              <Film /> Analyze a clip
+            </button>
+            <button
+              type="button"
+              aria-pressed={labOpen}
+              disabled={coach.clipBusy}
+              onClick={showExample}
+            >
+              <Box aria-hidden="true" /> Swing lab
+            </button>
+          </nav>
+        )}
         <div className="header-status" data-status={coach.modelStatus} role="status" aria-live="polite">
           <span className="status-dot" aria-hidden="true" />
           <span>
-            {coach.modelStatus === "error"
-              ? modelLabel
-              : coach.clipBusy
-                ? "Analyzing clip locally"
-                : clipOpen
-                  ? "Clip workspace · local"
-                  : sessionActive
-                ? requestingCamera
-                ? "Connecting camera"
-                : paused
-                  ? "Coaching paused"
-                  : demo
-                    ? "Preview coaching"
-                    : "Live coaching"
-                : modelLabel}
+            {labOpen
+              ? demo
+                ? "Example"
+                : "Review"
+              : coach.modelStatus === "error"
+                ? modelLabel
+                : coach.clipBusy
+                  ? "Analyzing clip locally"
+                  : clipOpen
+                    ? "Clip workspace · local"
+                    : sessionActive
+                      ? requestingCamera
+                        ? "Connecting camera"
+                        : paused
+                          ? "Coaching paused"
+                          : "Live coaching"
+                      : modelLabel}
           </span>
         </div>
 
         <div className="header-actions">
-          {sessionActive ? (
+          {sessionActive && !demo ? (
             <>
               {!requestingCamera ? (
-                <button className="button button-quiet" type="button" onClick={coach.togglePause} aria-label={paused ? "Resume coaching" : "Pause coaching"}>
+                <button
+                  className="button button-quiet"
+                  type="button"
+                  onClick={coach.togglePause}
+                  aria-label={paused ? "Resume coaching" : "Pause coaching"}
+                >
                   {paused ? <Play aria-hidden="true" /> : <Pause aria-hidden="true" />}
                   <span>{paused ? "Resume" : "Pause"}</span>
                 </button>
@@ -241,15 +328,29 @@ export default function App() {
             onClick={() => setSettingsOpen(true)}
           >
             <Settings aria-hidden="true" />
-            <span>Settings</span>
           </button>
         </div>
       </header>
 
-      <main id="main-content">
+      <main id="main-content" tabIndex={-1}>
         {clipOpen ? (
-          <ErrorBoundary fallback={<div className="clip-load-fallback"><CircleAlert aria-hidden="true" /><strong>Clip workspace unavailable</strong><span>Reload the page and try again. Camera coaching is still available.</span></div>}>
-            <Suspense fallback={<div className="clip-load-fallback" role="status"><Film aria-hidden="true" /><strong>Opening clip workspace…</strong></div>}>
+          <ErrorBoundary
+            fallback={
+              <div className="clip-load-fallback">
+                <CircleAlert aria-hidden="true" />
+                <strong>Clip workspace unavailable</strong>
+                <span>Reload the page and try again. Camera coaching is still available.</span>
+              </div>
+            }
+          >
+            <Suspense
+              fallback={
+                <div className="clip-load-fallback" role="status">
+                  <Film aria-hidden="true" />
+                  <strong>Opening clip workspace…</strong>
+                </div>
+              }
+            >
               <VideoClipWorkspace
                 modelStatus={coach.modelStatus}
                 modelError={coach.modelError}
@@ -259,13 +360,26 @@ export default function App() {
               />
             </Suspense>
           </ErrorBoundary>
+        ) : labOpen ? (
+          <ErrorBoundary
+            fallback={
+              <button type="button" className="button button-secondary" onClick={showSetup}>
+                Lab unavailable · Back to setup
+              </button>
+            }
+          >
+            <Suspense fallback={<p role="status">Loading swing lab…</p>}>
+              <SwingLab reps={replays ?? undefined} onExit={showSetup} />
+            </Suspense>
+          </ErrorBoundary>
         ) : sessionActive ? (
           <LiveWorkspace
             coach={coach}
             voiceCoach={voiceCoach}
             attachVideo={coach.attachVideo}
             attachOverlay={coach.attachOverlay}
-            demo={demo}
+            onReview={finishReview}
+            reviewTarget={reviewTarget}
             elapsedSeconds={elapsedSeconds}
             movementOpen={movementOpen}
             setMovementOpen={setMovementOpen}
@@ -274,14 +388,15 @@ export default function App() {
           />
         ) : (
           <ReadyWorkspace
+            onPreview={showExample}
+            cameraFacingMode={cameraFacingMode}
+            setCameraFacingMode={setCameraFacingMode}
+            reviewTarget={reviewTarget}
+            setReviewTarget={setReviewTarget}
             coach={coach}
             voiceCoach={voiceCoach}
             settings={settings}
             setSettings={setSettings}
-            movementOpen={movementOpen}
-            setMovementOpen={setMovementOpen}
-            clipTriggerRef={clipTriggerRef}
-            onOpenClip={openClip}
           />
         )}
       </main>
@@ -303,160 +418,283 @@ type CoachController = ReturnType<typeof usePoseCoach>;
 type VoiceCoachController = ReturnType<typeof useSpokenFramingCoach>;
 
 function ReadyWorkspace({
+  onPreview,
+  cameraFacingMode,
+  setCameraFacingMode,
+  reviewTarget,
+  setReviewTarget,
   coach,
   voiceCoach,
   settings,
-  setSettings,
-  movementOpen,
-  setMovementOpen,
-  clipTriggerRef,
-  onOpenClip
+  setSettings
 }: {
+  onPreview: () => void;
+  cameraFacingMode: CameraFacingMode;
+  setCameraFacingMode: (mode: CameraFacingMode) => void;
+  reviewTarget: number;
+  setReviewTarget: (count: number) => void;
   coach: CoachController;
   voiceCoach: VoiceCoachController;
   settings: CoachSettings;
   setSettings: React.Dispatch<React.SetStateAction<CoachSettings>>;
-  movementOpen: boolean;
-  setMovementOpen: React.Dispatch<React.SetStateAction<boolean>>;
-  clipTriggerRef: React.RefObject<HTMLButtonElement | null>;
-  onOpenClip: () => void;
 }) {
-  const requesting = coach.mode === "requesting";
-  const [cameraFacingMode, setCameraFacingMode] = useState<CameraFacingMode>("environment");
+  const controls = useRef<HTMLElement>(null);
+  const [overlay, setOverlay] = useState(true);
+  const [step, setStep] = useState(0);
+  const tips = [
+    [
+      "Stand side-on",
+      <>
+        Keep your head, hands, bell and feet visible. <span>Fill about 55–80% of the full frame</span>.
+      </>
+    ],
+    [
+      "Clear the space",
+      "Leave room for the bell in front and behind you. Keep other people out of the frame."
+    ],
+    [
+      "Check the light",
+      "Face a light source and avoid bright windows behind you. Set the camera on a steady surface."
+    ]
+  ];
 
   return (
-    <div className="ready-layout">
-      <section className="camera-setup" aria-labelledby="setup-title">
-        <div className="setup-copy">
-          <span className="eyebrow">Two-hand hip-hinge swing</span>
-          <h1 id="setup-title">Set up your camera</h1>
-          <p>Side view · full body · well lit</p>
-        </div>
-
-        <div className="framing-stage" aria-label="Camera framing guide">
-          <span className="frame-corner frame-corner-tl" aria-hidden="true" />
-          <span className="frame-corner frame-corner-tr" aria-hidden="true" />
-          <span className="frame-corner frame-corner-bl" aria-hidden="true" />
-          <span className="frame-corner frame-corner-br" aria-hidden="true" />
-          <span className="frame-label frame-label-top">Head in frame</span>
-          <span className="frame-label frame-label-bottom">Feet and floor visible</span>
-          <img className="framing-reference" src="/demo-swing.png" alt="" />
-          <div className="distance-chip">
-            <ArrowRight aria-hidden="true" />
-            <span>Fill about 55–80% of the full frame</span>
-          </div>
-        </div>
-
-        <div className="camera-preferences">
-          <fieldset className="camera-view-picker">
-            <legend>Camera view</legend>
-            <button
-              type="button"
-              aria-pressed={cameraFacingMode === "environment"}
-              onClick={() => setCameraFacingMode("environment")}
-            >
-              <ScanLine aria-hidden="true" />
-              <span>
-                <strong>Room view</strong>
-                <small>Environment-facing when supported</small>
-              </span>
-              <em>Recommended</em>
-              {cameraFacingMode === "environment" ? (
-                <Check className="selection-check" aria-hidden="true" />
-              ) : null}
-            </button>
-            <button
-              type="button"
-              aria-pressed={cameraFacingMode === "user"}
-              onClick={() => setCameraFacingMode("user")}
-            >
-              <Camera aria-hidden="true" />
-              <span>
-                <strong>Selfie view</strong>
-                <small>Keep the screen facing you</small>
-              </span>
-              {cameraFacingMode === "user" ? (
-                <Check className="selection-check" aria-hidden="true" />
-              ) : null}
-            </button>
-          </fieldset>
-
-          <VoiceCoachToggle voiceCoach={voiceCoach} compact={false} />
-        </div>
-
-        <div className="setup-actions">
-          <button
-            className="button button-primary"
-            type="button"
-            onClick={() => coach.startCamera(cameraFacingMode)}
-            disabled={coach.modelStatus !== "ready" || requesting}
-          >
-            <Camera aria-hidden="true" />
-            <span>{requesting ? "Requesting camera…" : "Start camera"}</span>
-          </button>
-          <button className="button button-secondary" type="button" onClick={coach.startDemo}>
-            <Play aria-hidden="true" />
-            <span>Preview coaching</span>
-          </button>
-          <button ref={clipTriggerRef} className="button button-secondary" type="button" onClick={onOpenClip}>
-            <Film aria-hidden="true" />
-            <span>Analyze a clip</span>
-          </button>
-        </div>
-
-        <div className="privacy-line">
-          <LockKeyhole aria-hidden="true" />
-          <span>
-            Pose video stays in this browser. If voice is on, the browser downloads fixed coach
-            audio from this site. It never uploads microphone audio, camera frames, clips, or
-            landmarks.
-          </span>
-        </div>
-
+    <div className="studio">
+      <div className="studio-heading">
+        <span className="eyebrow">Two-hand hip-hinge swing</span>
+        <h1 id="setup-title">Set up your camera</h1>
         {coach.modelError || coach.cameraError ? (
           <div className="notice notice-error" role="alert">
             <CircleAlert aria-hidden="true" />
             <span>{coach.cameraError || coach.modelError}</span>
           </div>
         ) : null}
-        {voiceCoach.speechStatus ? (
-          <p className="inline-status" role="status">{voiceCoach.speechStatus}</p>
-        ) : null}
-      </section>
-
-      <aside className="prep-rail" aria-labelledby="prep-title">
-        <div className="rail-heading">
-          <span className="eyebrow">Quick check</span>
-          <h2 id="prep-title">Before you swing</h2>
-        </div>
-
-        <ol className="prep-list">
-          <PrepItem number="01" title="Clear the space" detail="Leave room for the bell in front and behind you." />
-          <PrepItem number="02" title="Stand side-on" detail="Keep your head, hands, bell, and feet visible." />
-          <PrepItem number="03" title="Choose one style" detail="This version assesses two-hand, shoulder-height hip-hinge swings." />
-        </ol>
-
-        <SessionSetup settings={settings} setSettings={setSettings} />
-
-        <div className="notice notice-safety">
-          <ShieldCheck aria-hidden="true" />
-          <p>
-            <strong>Technique awareness, not a safety verdict.</strong>
-            Stop for pain, dizziness, unusual breathlessness, or loss of bell control. New lifters benefit from an in-person coach.
-          </p>
-        </div>
-
-        <MovementToggle open={movementOpen} onClick={() => setMovementOpen((value) => !value)} />
-        {movementOpen ? (
-          <div className="movement-explainer">
-            <Activity aria-hidden="true" />
-            <div>
-              <strong>Movement detail activates with a live pose.</strong>
-              <span>It is an illustrative 3D view, not a diagnosis of joints, muscles, or spinal load.</span>
+      </div>
+      <div className="studio-grid">
+        <section className="studio-guide" aria-labelledby="setup-title">
+          <div className="viewfinder">
+            <svg
+              viewBox="0 0 900 600"
+              role="img"
+              aria-label="Side view of a kettlebell swing with head, hands and feet inside the frame"
+            >
+              <defs>
+                <linearGradient id="edge-fade">
+                  <stop stopColor="#0c0e10" />
+                  <stop offset=".09" stopColor="#0c0e10" stopOpacity="0" />
+                  <stop offset=".91" stopColor="#0c0e10" stopOpacity="0" />
+                  <stop offset="1" stopColor="#0c0e10" />
+                </linearGradient>
+              </defs>
+              <image width="900" height="600" href={framingExample} />
+              <rect width="900" height="600" fill="url(#edge-fade)" />
+              {overlay && step === 0 && (
+                <g className="framing-guide">
+                  <path
+                    d="M 570 125 A 248 248 0 0 1 346 388"
+                    fill="none"
+                    stroke="var(--accent)"
+                    strokeWidth="2"
+                    strokeDasharray="4 6"
+                  />
+                  <path
+                    d="M 310 146 L 285 292 L 345 362 L 318 486 L 369 503 M 310 146 L 404 149 L 494 141"
+                    fill="none"
+                    stroke="var(--accent)"
+                    strokeWidth="3"
+                    strokeLinejoin="round"
+                  />
+                  {[
+                    [310, 146],
+                    [285, 292],
+                    [345, 362],
+                    [318, 486],
+                    [369, 503],
+                    [404, 149],
+                    [494, 141]
+                  ].map(([x, y]) => (
+                    <g key={x}>
+                      <circle cx={x} cy={y} r="12" fill="var(--accent)" opacity=".2" />
+                      <circle cx={x} cy={y} r="5.5" fill="var(--accent)" stroke="#151912" strokeWidth="2" />
+                    </g>
+                  ))}
+                  <g fill="none" stroke="#fff" strokeWidth="1.3" opacity=".7">
+                    <path d="M290 77H278l-27 27H84M365 488h181l34-34h130" />
+                  </g>
+                  <g fill="white" fontSize="16" fontWeight="600">
+                    <text x="84" y="92">
+                      Head in frame
+                    </text>
+                    <text x="580" y="441">
+                      Feet and floor visible
+                    </text>
+                  </g>
+                </g>
+              )}
+              {overlay && step === 1 && (
+                <g className="framing-guide" fill="#fff" fontSize="17" fontWeight="600" textAnchor="middle">
+                  <g stroke="var(--accent)" fill="none">
+                    <path d="M86 175V466M802 175V466" strokeDasharray="4 6" strokeWidth="2" />
+                    <path d="M108 300H232M124 284l-16 16 16 16M782 300H626M766 284l16 16-16 16" strokeWidth="4" />
+                  </g>
+                  <text x="170" y="265">Behind</text>
+                  <text x="704" y="265">In front</text>
+                </g>
+              )}
+              {overlay && step === 2 && (
+                <g className="framing-guide">
+                  <linearGradient id="front-light">
+                    <stop stopColor="#fff5ca" stopOpacity="0" />
+                    <stop offset="1" stopColor="#fff5ca" stopOpacity=".19" />
+                  </linearGradient>
+                  <path d="M290 12 794 170V272L290 485Z" fill="url(#front-light)" />
+                  <path
+                    d="M738 199 605 177m17-13-17 13 12 17M738 222 482 222m15-15-15 15 15 15M738 245 482 285m11-17-11 17 17 11"
+                    stroke="var(--accent)"
+                    fill="none"
+                    strokeWidth="3"
+                  />
+                  <text x="704" y="321" textAnchor="middle" fill="#fff" fontSize="17" fontWeight="600">
+                    Face the light
+                  </text>
+                </g>
+              )}
+            </svg>
+            <span className="guide-label">
+              <ScanLine aria-hidden="true" />
+              Framing guide
+            </span>
+            <button
+              className="overlay-switch"
+              type="button"
+              aria-pressed={overlay}
+              onClick={() => setOverlay(!overlay)}
+            >
+              <Activity aria-hidden="true" /> Overlay
+            </button>
+            <button
+              className="preview-action"
+              type="button"
+              aria-label="Preview coaching"
+              aria-describedby="preview-detail"
+              onClick={onPreview}
+            >
+              <Box aria-hidden="true" />
+              <span>
+                Preview coaching
+                <small id="preview-detail">3D anatomy · No camera</small>
+              </span>
+              <ArrowRight aria-hidden="true" />
+            </button>
+          </div>
+          <div className="studio-tip">
+            <span>
+              0{step + 1}
+              <small> / 0{tips.length}</small>
+            </span>
+            <div aria-live="polite">
+              <strong>{tips[step][0]}</strong>
+              <p>{tips[step][1]}</p>
+            </div>
+            <div className="tip-buttons">
+              <button
+                type="button"
+                aria-label="Previous setup tip"
+                onClick={() => setStep((step + tips.length - 1) % tips.length)}
+              >
+                <ArrowLeft />
+              </button>
+              <button type="button" aria-label="Next setup tip" onClick={() => setStep((step + 1) % tips.length)}>
+                <ArrowRight />
+              </button>
             </div>
           </div>
-        ) : null}
-      </aside>
+        </section>
+        <aside className="studio-controls" ref={controls} tabIndex={-1} aria-label="Camera and coaching settings">
+          <SessionSetup settings={settings} setSettings={setSettings}>
+            <label>
+              <span>Auto-review</span>
+              <select value={reviewTarget} onChange={(event) => setReviewTarget(Number(event.target.value))}>
+                <option value="0">Off</option>
+                {[3, 5, 8].map((count) => (
+                  <option key={count} value={count}>
+                    {count} reps
+                  </option>
+                ))}
+              </select>
+            </label>
+          </SessionSetup>
+          {reviewTarget > 0 && (
+            <p className="target-detail">
+              Camera stops and Swing lab opens after {reviewTarget} replayable reps in one continuous set.
+              Losing tracking resets the count.
+            </p>
+          )}
+          <fieldset className="camera-view-picker">
+            <legend>Camera view</legend>
+            {(["environment", "user"] as const).map((mode) => (
+              <button
+                key={mode}
+                type="button"
+                aria-pressed={cameraFacingMode === mode}
+                onClick={() => setCameraFacingMode(mode)}
+              >
+                {mode === "environment" ? <ScanLine aria-hidden="true" /> : <Camera aria-hidden="true" />}
+                <strong>{mode === "environment" ? "Room view" : "Selfie view"}</strong>
+                {cameraFacingMode === mode && <Check className="selection-check" aria-hidden="true" />}
+              </button>
+            ))}
+          </fieldset>
+          <VoiceCoachToggle voiceCoach={voiceCoach} compact={false} />
+          {voiceCoach.speechStatus && (
+            <p className="inline-status" role="status">
+              {voiceCoach.speechStatus}
+            </p>
+          )}
+        </aside>
+        <div className="camera-action">
+          <button
+            type="button"
+            className="camera-summary"
+            aria-label="Adjust session setup"
+            onClick={() => {
+              controls.current?.focus({ preventScroll: true });
+              controls.current?.scrollIntoView({ block: "start" });
+            }}
+          >
+            <Settings aria-hidden="true" />
+            <span>
+              {cameraFacingMode === "environment" ? "Room view" : "Selfie view"}
+              <small>{settings.bellKg} kg · {reviewTarget ? reviewTarget + " reps" : "Open set"}</small>
+            </span>
+          </button>
+          <button
+            className="button button-primary"
+            type="button"
+            onClick={() => coach.startCamera(cameraFacingMode)}
+            aria-label="Start camera"
+            disabled={coach.modelStatus !== "ready"}
+          >
+            <Camera aria-hidden="true" />
+            {coach.modelStatus === "loading" ? "Loading model…" : "Start camera"}
+            <ArrowRight aria-hidden="true" />
+          </button>
+        </div>
+        <div className="privacy-line">
+          <LockKeyhole aria-hidden="true" />
+          <span>
+            KB FORM never uploads microphone audio, camera frames, clips, or landmarks. Voice mode downloads
+            fixed coach audio from this site.
+          </span>
+        </div>
+      </div>
+      <div className="studio-footer">
+        <ShieldCheck aria-hidden="true" />
+        <p>
+          <strong>Technique awareness, not a safety verdict.</strong> Use two-hand, shoulder-height swings.
+          Stop for pain, dizziness, unusual breathlessness, or loss of bell control.
+        </p>
+      </div>
     </div>
   );
 }
@@ -466,7 +704,8 @@ function LiveWorkspace({
   voiceCoach,
   attachVideo,
   attachOverlay,
-  demo,
+  onReview,
+  reviewTarget,
   elapsedSeconds,
   movementOpen,
   setMovementOpen,
@@ -477,49 +716,50 @@ function LiveWorkspace({
   voiceCoach: VoiceCoachController;
   attachVideo: CoachController["attachVideo"];
   attachOverlay: CoachController["attachOverlay"];
-  demo: boolean;
+  onReview: () => void;
+  reviewTarget: number;
   elapsedSeconds: number;
   movementOpen: boolean;
   setMovementOpen: React.Dispatch<React.SetStateAction<boolean>>;
   anatomyLayers: AnatomyLayerState;
   setAnatomyLayers: React.Dispatch<React.SetStateAction<AnatomyLayerState>>;
 }) {
-  const assessed = demo || coach.analysis?.assessmentStatus === "assessed";
-  const repCount = demo ? 8 : coach.analysis?.repCount ?? 0;
-  const phase = demo ? "Drive" : phaseLabels[coach.analysis?.phase ?? "waiting"];
-  const cue = getCue(coach.analysis, demo);
-  const quality = getViewQuality(coach.analysis, demo);
-  const signals = getSignals(coach.analysis, demo, assessed);
-  const recentReps = demo ? [0.78, 0.84, 0.75, 0.9, 0.86] : [];
+  const pose = coach.livePoseState === "tracked" && coach.analysis &&
+    coach.analysis.confidence >= MIN_FRAME_CONFIDENCE && coach.analysis.confidence <= 1 ? coach.analysis : null;
+  const preview = !pose && coach.livePoseState === "tracked" && coach.analysis
+    ? singleWristPreview(coach.analysis) : null;
+  const assessed = pose?.assessmentStatus === "assessed" && pose.phase !== "waiting" ? pose : null;
+  const repCount = coach.analysis?.repCount ?? 0;
+  const phase = phaseLabels[assessed?.phase ?? "waiting"];
+  const cue = preview
+    ? { title: "Show both wrists", detail: "Both hands must be visible for swing feedback." }
+    : getCue(pose);
+  const quality = getViewQuality(pose);
   const cameraOptions = coach.cameraOptions ?? [];
   const cameraAspectRatio = coach.cameraOptics?.aspectRatio;
-  const captureStyle = !demo && cameraAspectRatio
+  const captureStyle = cameraAspectRatio
     ? { aspectRatio: String(cameraAspectRatio) }
     : undefined;
 
   return (
     <div className="live-layout">
-      <section className="capture-card" aria-label={demo ? "Interactive coaching preview" : "Live camera analysis"}>
-        <div className={`capture-media${demo ? " capture-media-demo" : ""}`} style={captureStyle}>
-          {demo ? (
-            <img className="demo-image" src="/demo-swing-overlay.png" alt="Side-view demonstration of a two-hand shoulder-height kettlebell swing with a pose-tracking overlay" />
-          ) : (
-            <video
-              ref={attachVideo}
-              className={`camera-feed${coach.cameraOptics?.mirrored ? " is-mirrored" : ""}`}
-              playsInline
-              muted
-              aria-label={coach.cameraOptics?.mirrored ? "Mirrored live camera feed" : "Live camera feed"}
-            />
-          )}
-          {!demo ? <canvas ref={attachOverlay} className="pose-overlay" aria-label="Pose tracking overlay" /> : null}
+      <section className="capture-card" aria-label="Live camera analysis">
+        <div className="capture-media" style={captureStyle}>
+          <video
+            ref={attachVideo}
+            className={`camera-feed${coach.cameraOptics?.mirrored ? " is-mirrored" : ""}`}
+            playsInline
+            muted
+            aria-label={coach.cameraOptics?.mirrored ? "Mirrored live camera feed" : "Live camera feed"}
+          />
+          <canvas ref={attachOverlay} className="pose-overlay" aria-label="Pose tracking overlay" />
 
           <div className="capture-topline">
             <div className="capture-stat">
-              <span>Rep</span>
-              <strong>{repCount}</strong>
+              <span>{reviewTarget ? "Auto-review" : "Rep"}</span>
+              <strong>{reviewTarget ? `${coach.replayCount} / ${reviewTarget}` : repCount}</strong>
             </div>
-            <div className="phase-chip" data-active={assessed}>
+            <div className="phase-chip" data-active={!!assessed}>
               <span className="status-dot" aria-hidden="true" />
               {phase}
             </div>
@@ -532,7 +772,7 @@ function LiveWorkspace({
             </div>
             <div>
               <LockKeyhole aria-hidden="true" />
-              <span>{demo ? "Interactive sample · no camera" : "Pose analysis on-device · not recorded"}</span>
+              <span>Pose analysis on-device · not recorded</span>
             </div>
           </div>
 
@@ -540,7 +780,7 @@ function LiveWorkspace({
             <div className="pause-overlay" role="status">
               <Pause aria-hidden="true" />
               <strong>Coaching paused</strong>
-              <span>{demo ? "The interactive sample is frozen until you resume." : "The camera stays on, but frames are not being analyzed."}</span>
+              <span>The camera stays on, but frames are not being analyzed.</span>
             </div>
           ) : null}
 
@@ -549,7 +789,7 @@ function LiveWorkspace({
               <Camera aria-hidden="true" />
               <span>Allow camera access to begin on-device coaching.</span>
             </div>
-          ) : !demo && coach.mode !== "paused" && !coach.isCalibrating ? (
+          ) : coach.mode !== "paused" && !coach.isCalibrating ? (
             <div
               className="framing-guidance"
               data-tone={voiceCoach.stableCue.tone}
@@ -599,10 +839,10 @@ function LiveWorkspace({
           </div>
         ) : null}
 
-        {!demo && coach.mode !== "requesting" ? (
+        {coach.mode !== "requesting" ? (
           <div className="capture-tools">
             <div className="capture-control-group">
-              <button className="button button-secondary" type="button" onClick={coach.startCalibration} disabled={coach.mode !== "live" || coach.isCalibrating}>
+              <button className="button button-secondary" type="button" onClick={coach.startCalibration} disabled={coach.mode !== "live" || coach.isCalibrating || coach.livePoseState !== "tracked"}>
                 <Gauge aria-hidden="true" />
                 <span>{coach.calibration ? "Refresh upright reference" : "Set upright reference"}</span>
               </button>
@@ -695,13 +935,44 @@ function LiveWorkspace({
           <small>{quality.detail}</small>
         </section>
 
+        <MovementToggle open={movementOpen} onClick={() => setMovementOpen((value) => !value)} />
+
+        {movementOpen ? (
+          <section className="movement-panel" aria-label="Illustrative 3D movement detail">
+            <ErrorBoundary fallback={
+              <div className="movement-empty">
+                <CircleAlert aria-hidden="true" />
+                <strong>3D view unavailable</strong>
+                <span>Your live coaching still works without WebGL.</span>
+              </div>
+            }>
+              <div className="scene-wrap">
+                <Suspense fallback={<div className="movement-empty" role="status">Loading movement view…</div>}>
+                  <PoseScene
+                    analysis={pose ?? preview}
+                    layers={anatomyLayers}
+                    aspect={cameraAspectRatio ?? 16 / 9}
+                  />
+                </Suspense>
+              </div>
+            </ErrorBoundary>
+            <LayerControls layers={anatomyLayers} setLayers={setAnatomyLayers} />
+            <p className="movement-caption">{preview
+              ? "One wrist is obscured. The model uses the visible hand for both sides. Assessment paused."
+              : "A standard body follows your estimated side-view motion. Stance and depth are illustrative."}
+              {anatomyLayers.muscles && " Green highlights the hips and hamstrings, blue the quads. Muscle use is not measured."}</p>
+          </section>
+        ) : null}
+
         <section className="signal-section" aria-labelledby="signals-title">
           <div className="section-heading">
             <h2 id="signals-title">This rep</h2>
-            <span>{assessed ? "Observable signals" : "Not assessed"}</span>
+            <span>{assessed ? "Provisional cues" : "Not assessed"}</span>
           </div>
           <div className="signal-list">
-            {signals.map((signal) => <SignalRow key={signal.label} {...signal} />)}
+            <SignalRow label="Hinge vs knees" id="hinge-ratio" analysis={assessed} />
+            <SignalRow label="Hand height" id="arm-lift" analysis={assessed} />
+            <SignalRow label="Finish posture" id="spine-stack" analysis={assessed} />
           </div>
         </section>
 
@@ -710,70 +981,57 @@ function LiveWorkspace({
             <h2 id="recent-title">Recent reps</h2>
             <span>{repCount ? `${repCount} detected` : "Complete a full cycle"}</span>
           </div>
-          <div className="rep-bars" aria-label={demo ? "Sample recent rep consistency visualization" : "Session rep summary"}>
-            {demo ? recentReps.map((value, index) => (
-              <span key={`${index}-${value}`} style={{ height: `${Math.max(20, value * 100)}%` }} />
-            )) : <small>{repCount ? `${repCount} completed ${repCount === 1 ? "rep" : "reps"}` : "No validated reps yet"}</small>}
-          </div>
+          {coach.replayCount > 0 ? (
+            <button type="button" className="button button-secondary review-button" onClick={onReview}>
+              <Activity aria-hidden="true" /> End &amp; review {coach.replayCount} {coach.replayCount === 1 ? "rep" : "reps"}
+            </button>
+          ) : <small>Complete a clear swing to unlock replay.</small>}
         </section>
 
         <div className="notice notice-safety compact">
           <Info aria-hidden="true" />
           <p>Pose estimates cannot measure pain, bracing, muscle use, spinal load, or injury risk. Stop if you feel pain or lose control.</p>
         </div>
-
-        <MovementToggle open={movementOpen} onClick={() => setMovementOpen((value) => !value)} />
-
-        {movementOpen ? (
-          <section className="movement-panel" aria-label="Illustrative 3D movement detail">
-            {demo || !coach.analysis ? (
-              <div className="movement-empty">
-                <Activity aria-hidden="true" />
-                <strong>Live pose required</strong>
-                <span>The 3D view opens when a camera pose is confidently tracked.</span>
-              </div>
-            ) : (
-              <ErrorBoundary fallback={<div className="movement-empty"><CircleAlert aria-hidden="true" /><strong>3D view unavailable</strong><span>Your live coaching still works without WebGL.</span></div>}>
-                <Suspense fallback={<div className="movement-empty"><Activity aria-hidden="true" /><strong>Loading movement view…</strong></div>}>
-                  <div className="scene-wrap">
-                    <PoseScene analysis={coach.analysis} layers={anatomyLayers} />
-                  </div>
-                </Suspense>
-              </ErrorBoundary>
-            )}
-            <LayerControls layers={anatomyLayers} setLayers={setAnatomyLayers} />
-            <p className="movement-caption">Illustrative landmark view—not anatomy, diagnosis, or load measurement.</p>
-          </section>
-        ) : null}
       </aside>
     </div>
   );
 }
 
 function SessionSetup({
+  children,
   settings,
   setSettings
 }: {
+  children?: React.ReactNode;
   settings: CoachSettings;
   setSettings: React.Dispatch<React.SetStateAction<CoachSettings>>;
 }) {
+  const [weightInput, setWeightInput] = useState<string | null>(null);
+  const titleId = useId();
   return (
-    <section className="session-setup" aria-labelledby="session-setup-title">
+    <section className="session-setup" aria-labelledby={titleId}>
       <div className="section-heading">
-        <h2 id="session-setup-title">Session setup</h2>
+        <h2 id={titleId}>Session setup</h2>
         <span>Adjust anytime</span>
       </div>
       <div className="setup-fields">
         <label>
-          <span>Bell</span>
+          <span>Bell weight</span>
           <div className="number-field">
             <input
               type="number"
               min={4}
               max={64}
               inputMode="numeric"
-              value={settings.bellKg}
-              onChange={(event) => setSettings((current) => ({ ...current, bellKg: clampNumber(event.target.value, 4, 64) }))}
+              value={weightInput ?? settings.bellKg}
+              onChange={(event) => {
+                const raw = event.target.value;
+                setWeightInput(raw);
+                if (raw !== "") {
+                  setSettings((current) => ({ ...current, bellKg: clampNumber(raw, 4, 64) }));
+                }
+              }}
+              onBlur={() => setWeightInput(null)}
             />
             <span>kg</span>
           </div>
@@ -789,6 +1047,7 @@ function SessionSetup({
             <option value="advanced">Advanced</option>
           </select>
         </label>
+        {children}
       </div>
       <div className="focus-field">
         <span>Focus</span>
@@ -880,13 +1139,13 @@ function SettingsDrawer({
         <section className="settings-section">
           <span className="eyebrow">Supported movement</span>
           <strong>Two-hand · shoulder-height · hip-hinge swing</strong>
-          <p>The first validated mode stays deliberately narrow. Other swing styles should not be interpreted as faults.</p>
+          <p>These experimental cues require a side view of this swing. Other swing styles can give misleading results.</p>
         </section>
 
         <section className="settings-section">
           <span className="eyebrow">Upright reference</span>
           <strong>{calibration ? `${calibration.sampleCount} accepted samples` : "Using conservative defaults"}</strong>
-          <p>{calibration ? "Your reference is used only while this camera subject remains continuously verified." : "Set a standing reference once the live camera is running."}</p>
+          <p>{calibration ? "This reference resets if the subject or camera view changes or the session ends." : "Set a standing reference once the live camera is running."}</p>
           {calibration ? (
             <button className="button button-secondary" type="button" onClick={resetCalibration}>
               <RotateCcw aria-hidden="true" />
@@ -1029,26 +1288,15 @@ function VoiceCoachToggle({
   );
 }
 
-function PrepItem({ number, title, detail }: { number: string; title: string; detail: string }) {
+function SignalRow({ label, id, analysis }: { label: string; id: string; analysis: AnalysisFrame | null }) {
+  // Joint labels position overlay markers. A cue ID identifies the observation.
+  const watch = analysis?.feedback.some((item) => item.id === id && item.severity !== "good");
   return (
-    <li>
-      <span>{number}</span>
-      <div>
-        <strong>{title}</strong>
-        <p>{detail}</p>
-      </div>
-      <Check aria-hidden="true" />
-    </li>
-  );
-}
-
-function SignalRow({ label, status, detail }: { label: string; status: "good" | "watch" | "waiting"; detail: string }) {
-  return (
-    <div className="signal-row" data-status={status}>
-      {status === "good" ? <CircleCheck aria-hidden="true" /> : status === "watch" ? <CircleAlert aria-hidden="true" /> : <span className="signal-placeholder" aria-hidden="true" />}
+    <div className="signal-row" data-status={watch ? "watch" : "waiting"}>
+      {watch ? <CircleAlert aria-hidden="true" /> : <span className="signal-placeholder" aria-hidden="true" />}
       <div>
         <strong>{label}</strong>
-        <span>{detail}</span>
+        <span>{watch ? "Watch next rep" : analysis ? "No cue this frame" : "Awaiting a clear rep"}</span>
       </div>
     </div>
   );
@@ -1058,8 +1306,8 @@ function MovementToggle({ open, onClick }: { open: boolean; onClick: () => void 
   return (
     <button className="movement-toggle" type="button" onClick={onClick} aria-expanded={open}>
       <span>
-        <Activity aria-hidden="true" />
-        Movement detail
+        <Box aria-hidden="true" />
+        3D movement detail
       </span>
       <ChevronDown aria-hidden="true" />
     </button>
@@ -1077,7 +1325,7 @@ function LayerControls({
     { id: "body", label: "Body" },
     { id: "muscles", label: "Regions" },
     { id: "skeleton", label: "Skeleton" },
-    { id: "gaussian", label: "Trail" }
+    { id: "trail", label: "Trail" }
   ];
 
   return (
@@ -1088,7 +1336,16 @@ function LayerControls({
           key={control.id}
           aria-pressed={layers[control.id]}
           className={layers[control.id] ? "selected" : ""}
-          onClick={() => setLayers((current) => ({ ...current, [control.id]: !current[control.id] }))}
+          onClick={() => setLayers((current) => {
+            const next = { ...current, [control.id]: !current[control.id] };
+            if (control.id === "muscles" && next.muscles) next.body = true;
+            if (!next.body) next.muscles = false;
+            if (!next.body && !next.skeleton) {
+              if (control.id === "body") next.skeleton = true;
+              else next.body = true;
+            }
+            return next;
+          })}
         >
           {control.label}
         </button>
@@ -1097,18 +1354,12 @@ function LayerControls({
   );
 }
 
-function getCue(analysis: AnalysisFrame | null, demo: boolean): { title: string; detail: string } {
-  if (demo) {
-    return { title: "Drive through the hips", detail: "Let the bell float. Keep your arms relaxed." };
-  }
-  if (!analysis || analysis.confidence < 0.62) {
+function getCue(analysis: AnalysisFrame | null): { title: string; detail: string } {
+  if (!analysis) {
     return { title: "Find a clear side view", detail: "Keep your head, hands, bell, and feet visible before coaching begins." };
   }
-  if (analysis.assessmentStatus === "unassessed") {
-    return { title: "Ready when you are", detail: "Complete a visible backswing, drive, and float before coaching begins." };
-  }
-  if (analysis.phase === "waiting") {
-    return { title: "Ready when you are", detail: "Begin with a controlled hike, then complete a full swing cycle." };
+  if (analysis.assessmentStatus !== "assessed" || analysis.phase === "waiting") {
+    return { title: "Ready when you are", detail: "Keep the backswing, drive and finish in view." };
   }
   const feedback = analysis.feedback.find((item) => item.severity !== "good") ?? analysis.feedback[0];
   return feedback
@@ -1116,46 +1367,15 @@ function getCue(analysis: AnalysisFrame | null, demo: boolean): { title: string;
     : { title: "Rep observed", detail: "No high-confidence adjustment is available for this frame." };
 }
 
-function getViewQuality(analysis: AnalysisFrame | null, demo: boolean): { label: string; value: number; detail: string } {
-  if (demo) {
-    return { label: "Good", value: 0.88, detail: "Full body · side view · steady light" };
-  }
+function getViewQuality(analysis: AnalysisFrame | null): { label: string; value: number; detail: string } {
   const confidence = analysis?.confidence ?? 0;
   if (confidence >= 0.78) {
-    return { label: "Good", value: confidence, detail: "Full body and key landmarks are visible" };
+    return { label: "Good", value: confidence, detail: "Strong landmark and framing signal" };
   }
-  if (confidence >= 0.62) {
+  if (confidence >= MIN_FRAME_CONFIDENCE) {
     return { label: "Fair", value: confidence, detail: "Keep the bell and both feet in frame" };
   }
-  return { label: "Adjust view", value: Math.max(0.12, confidence), detail: "Move side-on and show your full body" };
-}
-
-function signalFromFeedback(label: string, feedback: FeedbackSignal | undefined, assessed: boolean) {
-  if (!assessed || !feedback) {
-    return {
-      label,
-      status: "waiting" as const,
-      detail: assessed ? "No supported observation" : "Awaiting a clear full rep"
-    };
-  }
-  const status = feedback.severity === "good" ? "good" as const : "watch" as const;
-  return { label, status, detail: feedback.severity === "good" ? "On track" : "Watch next rep" };
-}
-
-function getSignals(analysis: AnalysisFrame | null, demo: boolean, assessed: boolean) {
-  if (demo) {
-    return [
-      { label: "Hip hinge", status: "good" as const, detail: "On track" },
-      { label: "Knee bend", status: "watch" as const, detail: "Watch next rep" },
-      { label: "Tall finish", status: "good" as const, detail: "On track" }
-    ];
-  }
-
-  return [
-    signalFromFeedback("Hip hinge", analysis?.feedback.find((item) => item.joint === "hips"), assessed),
-    signalFromFeedback("Knee bend", analysis?.feedback.find((item) => item.joint === "knees"), assessed),
-    signalFromFeedback("Tall finish", analysis?.feedback.find((item) => item.joint === "spine"), assessed)
-  ];
+  return { label: "Adjust view", value: confidence, detail: "Move side-on and show your full body" };
 }
 
 function clampNumber(raw: string, minimum: number, maximum: number): number {

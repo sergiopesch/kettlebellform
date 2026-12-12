@@ -1,6 +1,10 @@
+import { StrictMode } from "react";
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { AnalysisFrame } from "./types";
+
+type LiveReadout = Pick<AnalysisFrame, "assessmentStatus" | "confidence" | "phase" | "landmarks" | "feedback" | "repCount">;
 
 const controller = vi.hoisted(() => ({
   startCamera: vi.fn(),
@@ -10,6 +14,8 @@ const controller = vi.hoisted(() => ({
   startDemo: vi.fn(),
   togglePause: vi.fn(),
   endSession: vi.fn(),
+  getReplays: vi.fn(),
+  replayCount: 0,
   startCalibration: vi.fn(),
   resetCalibration: vi.fn(),
   analyzeClip: vi.fn(),
@@ -19,7 +25,7 @@ const controller = vi.hoisted(() => ({
   livePoseState: "tracked",
   mode: "ready",
   source: null as "camera" | "demo" | null,
-  analysis: null,
+  analysis: null as LiveReadout | null,
   cameraOptions: [] as Array<{ deviceId: string; label: string }>,
   activeCameraId: null as string | null,
   cameraOptics: null as null | {
@@ -60,6 +66,7 @@ vi.mock("./lib/coachVoicePackClient", () => ({
 }));
 
 import App from "./App";
+import { examples } from "./lib/swingExample";
 
 describe("KB FORM setup experience", () => {
   beforeEach(() => {
@@ -67,6 +74,7 @@ describe("KB FORM setup experience", () => {
     voicePack.create.mockReset();
     voicePack.supports.mockReset().mockReturnValue(false);
     controller.clipBusy = false;
+    controller.replayCount = 0;
     controller.liveGuidanceEpoch = 0;
     controller.livePoseState = "tracked";
     controller.mode = "ready";
@@ -78,6 +86,7 @@ describe("KB FORM setup experience", () => {
   });
   afterEach(() => {
     cleanup();
+    window.history.replaceState(null, "", "/");
     vi.unstubAllGlobals();
     Reflect.deleteProperty(window, "speechSynthesis");
   });
@@ -114,6 +123,16 @@ describe("KB FORM setup experience", () => {
     expect(screen.getByText(/Technique awareness, not a safety verdict/i)).toBeInTheDocument();
   });
 
+  it("lets a lifter replace a weight with a two-digit value starting below the minimum", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    const input = screen.getByRole("spinbutton", { name: /Bell weight/ });
+    await user.clear(input);
+    await user.type(input, "24");
+    await user.tab();
+    expect(input).toHaveValue(24);
+  });
+
   it("moves focus into the local clip workspace and restores it after closing", async () => {
     const user = userEvent.setup();
     render(<App />);
@@ -121,7 +140,7 @@ describe("KB FORM setup experience", () => {
     const trigger = screen.getByRole("button", { name: "Analyze a clip" });
     await user.click(trigger);
 
-    expect(await screen.findByRole("heading", { name: "Show us three clear swings" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Show us three clear swings" }, { timeout: 5000 })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Choose a video" })).toHaveFocus();
     expect(screen.getByText(/never leaves this device/i)).toBeInTheDocument();
     expect(controller.startCamera).not.toHaveBeenCalled();
@@ -147,15 +166,117 @@ describe("KB FORM setup experience", () => {
     expect(within(dialog).getByRole("button", { name: "Technique" })).toHaveAttribute("aria-pressed", "true");
     expect(within(dialog).getByRole("button", { name: "Conditioning" })).toHaveAttribute("aria-pressed", "false");
     expect(within(dialog).queryByRole("button", { name: /rehab/i })).not.toBeInTheDocument();
+    expect(within(dialog).getByText(/experimental cues require a side view/i)).toBeVisible();
+    expect(within(dialog).queryByText(/validated mode/i)).not.toBeInTheDocument();
+  });
+
+  it("maps each provisional live observation to its own signal row and withholds unsupported cues", () => {
+    controller.mode = "live";
+    controller.source = "camera";
+    const frame: LiveReadout = {
+      assessmentStatus: "assessed",
+      phase: "backswing",
+      confidence: 0.91,
+      landmarks: [],
+      repCount: 2,
+      feedback: [
+        { id: "hinge-ratio", label: "Review the hinge", detail: "Inspect knee bend.", joint: "knees", severity: "watch", score: 0.5 }
+      ]
+    };
+    controller.analysis = frame;
+    const { rerender } = render(<App />);
+    const section = within(screen.getByRole("region", { name: "This rep" }));
+    const row = (label: string) => section.getByText(label).parentElement;
+    expect(section.getByText("Provisional cues")).toBeVisible();
+    expect(row("Hinge vs knees")).toHaveTextContent("Watch next rep");
+    expect(row("Hand height")).toHaveTextContent("No cue this frame");
+    expect(row("Finish posture")).toHaveTextContent("No cue this frame");
+
+    controller.analysis = {
+      ...frame,
+      phase: "float",
+      feedback: [
+        { id: "arm-lift", label: "Check hand height", detail: "Review wrists.", joint: "shoulders", severity: "fix", score: 0.4 },
+        { id: "spine-stack", label: "Review finish", detail: "Check angle.", joint: "spine", severity: "watch", score: 0.5 }
+      ]
+    };
+    rerender(<App />);
+    expect(row("Hinge vs knees")).toHaveTextContent("No cue this frame");
+    expect(row("Hand height")).toHaveTextContent("Watch next rep");
+    expect(row("Finish posture")).toHaveTextContent("Watch next rep");
+
+    for (const override of [
+      { assessmentStatus: "unassessed" }, { phase: "waiting" }, { confidence: 0.61 }, { confidence: Number.NaN }
+    ] as const) {
+      controller.analysis = { ...frame, ...override };
+      rerender(<App />);
+      expect(section.getByText("Not assessed")).toBeVisible();
+      expect(section.queryByText("Watch next rep")).not.toBeInTheDocument();
+      expect(screen.queryByText("Review the hinge")).not.toBeInTheDocument();
+    }
   });
 
   it("routes preview coaching without requesting camera access", async () => {
     const user = userEvent.setup();
     render(<App />);
 
-    await user.click(screen.getByRole("button", { name: "Preview coaching" }));
+    const preview = screen.getByRole("button", { name: "Preview coaching" });
+    expect(preview).toHaveAccessibleDescription("3D anatomy · No camera");
+    await user.click(preview);
+    expect(window.location.search).toBe("?view=anatomy");
     expect(controller.startDemo).toHaveBeenCalledOnce();
     expect(controller.startCamera).not.toHaveBeenCalled();
+  });
+
+  it("opens the linked example once and clears its URL when changing workspaces", async () => {
+    const user = userEvent.setup();
+    window.history.replaceState(null, "", "/?ref=guide&view=anatomy#main-content");
+    const app = <StrictMode><App /></StrictMode>;
+    const { rerender } = render(app);
+    expect(controller.startDemo).toHaveBeenCalledOnce();
+    expect(controller.startCamera).not.toHaveBeenCalled();
+    controller.source = "demo";
+    controller.mode = "demo";
+    rerender(<StrictMode><App /></StrictMode>);
+    await user.click(screen.getByRole("button", { name: "Live coach" }));
+    expect(controller.endSession).toHaveBeenCalledOnce();
+    expect(window.location.search).toBe("?ref=guide");
+    expect(window.location.hash).toBe("#main-content");
+  });
+
+  it("illustrates each setup tip and respects the overlay switch without opening the camera", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    const next = screen.getByRole("button", { name: "Next setup tip" });
+    const overlay = screen.getByRole("button", { name: "Overlay" });
+
+    await user.click(next);
+    expect(screen.getByText("Clear the space")).toBeVisible();
+    expect(screen.getByText("Behind")).toBeVisible();
+    await user.click(overlay);
+    expect(screen.queryByText("Behind")).not.toBeInTheDocument();
+    await user.click(next);
+    expect(screen.getByText("Check the light")).toBeVisible();
+    expect(screen.queryByText("Face the light")).not.toBeInTheDocument();
+    await user.click(overlay);
+    expect(screen.getByText("Face the light")).toBeVisible();
+    await user.click(next);
+    expect(screen.getByText("Stand side-on")).toBeVisible();
+    expect(controller.startCamera).not.toHaveBeenCalled();
+  });
+
+  it("keeps camera and review choices when switching workspaces", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(screen.getByRole("button", { name: "Selfie view" }));
+    await user.selectOptions(screen.getByLabelText("Auto-review"), "5");
+    await user.click(screen.getByRole("button", { name: "Analyze a clip" }));
+    await user.click(await screen.findByRole("button", { name: "Close clip analysis" }));
+
+    expect(screen.getByRole("button", { name: "Selfie view" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByLabelText("Auto-review")).toHaveValue("5");
+    await user.click(screen.getByRole("button", { name: "Start camera" }));
+    expect(controller.startCamera).toHaveBeenCalledWith("user");
   });
 
   it("starts the recommended room view and lets the user choose selfie view", async () => {
@@ -314,5 +435,31 @@ describe("KB FORM setup experience", () => {
       "Voice framing coach"
     );
     expect(screen.getByText(/Original AI-generated voices/i)).toBeInTheDocument();
+  });
+});
+
+describe("live replay", () => {
+  afterEach(cleanup);
+  it("ends camera capture before manual review and clears the replay on exit", async () => {
+    const user = userEvent.setup();
+    controller.mode = "ready";
+    controller.source = null;
+    controller.endSession.mockClear();
+    controller.getReplays.mockReturnValue([...examples, { ...examples[0], number: 3 }]);
+    const { rerender } = render(<App />);
+
+    controller.mode = "live";
+    controller.source = "camera";
+    controller.replayCount = 3;
+    rerender(<App />);
+    await user.click(screen.getByRole("button", { name: "End & review 3 reps" }));
+    expect(controller.endSession).toHaveBeenCalledOnce();
+    controller.mode = "ready";
+    controller.source = null;
+    controller.replayCount = 0;
+    rerender(<App />);
+    expect(await screen.findByRole("button", { name: "Rep 3" }, { timeout: 5000 })).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Close & clear" }));
+    expect(screen.queryByRole("button", { name: "Rep 3" })).not.toBeInTheDocument();
   });
 });

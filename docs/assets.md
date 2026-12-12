@@ -2,36 +2,26 @@
 
 ## Product screenshots
 
-Paths:
+The [desktop](screenshots/studio.jpg) and [mobile](screenshots/studio-mobile.jpg) setup, [3D lab](screenshots/swing-lab.jpg), [comparison](screenshots/swing-comparison.jpg) and [clip import](screenshots/clip-workspace.jpg) images are browser captures. Files beginning with `kb-form-` show earlier designs.
 
-- `docs/screenshots/kb-form-preview-desktop.jpg`
-- `docs/screenshots/kb-form-camera-setup.jpg`
-- `docs/screenshots/kb-form-camera-setup-mobile.jpg`
-- `docs/screenshots/kb-form-clip-upload.jpg`
-- `docs/screenshots/kb-form-clip-editor.jpg`
-- `docs/screenshots/kb-form-clip-editor-mobile.jpg`
-- `docs/screenshots/kb-form-clip-analyzing.jpg`
-- `docs/screenshots/kb-form-clip-result.jpg`
-- `docs/screenshots/kb-form-clip-result-mobile.jpg`
+## 3D assets and attribution
 
-These are browser captures of the implemented setup, camera-free preview, local clip editor, on-device analysis, and fail-closed result states at desktop and mobile widths. The setup and preview captures were refreshed on 3 August 2026 after the compact voice-control release; the clip workflow set was refreshed on 2 August 2026 for Arena Red. Together they show the current full-frame Room/Selfie selection, visible selected-state checks, opt-in voice control, local crop editor, branded analysis loader, and fail-closed result. The README uses the representative desktop views. The obsolete generated anatomy/depth hero was removed because it no longer represented the shipped product or its evidence boundary.
+| Committed file | Content | Use |
+| --- | --- | --- |
+| [`src/assets/athlete.glb`](../src/assets/athlete.glb) | A skinned surface model derived from CC0 MakeHuman data | Live **3D movement detail** and Swing lab’s **Athlete** view |
+| [`src/assets/atlas.bin`](../src/assets/atlas.bin) | A gzip-compressed adaptation of Z-Anatomy and BodyParts3D geometry | Swing lab’s **Muscles** and **Skeleton** views |
 
-## Favicon
+The atlas adaptation is licensed under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). Gauthier Kervyn’s Z-Anatomy incorporates BodyParts3D by Kousaku Okubo at the Database Center for Life Science. See the [full credits, source licenses, changes and Blender rebuild](atlas.md). Keep the credits with redistributed atlas material. The [athlete guide](ATHLETE.md#asset-provenance) covers the separate MakeHuman asset. Normal development uses both committed files directly.
 
-Path: `public/favicon.svg`
+The [example swings](../src/lib/swingExample.ts) are generated from motion curves. Three.js adds a procedural kettlebell for those examples. The [pose image exporter](../src/lib/poseExport.ts) produces a 3840 × 2160 PNG from the visible 3D scene with a credit line. It excludes the source footage.
 
-The favicon is a deterministic repository asset designed to stay legible at browser-icon sizes.
+Running `npm run build:viewer` creates the ignored `dist-viewer/KB-FORM.html`. The [viewer build script](../scripts/build-viewer.mjs) embeds both models, the example lab, fonts, styles and license notices. The file is separate from the full app in `dist/`. See [offline examples](ATHLETE.md#offline-examples) for use and browser requirements.
 
-## Coaching preview
+## Framing guide and favicon
 
-Paths:
+The setup image in `src/assets/demo-swing.webp` is a compressed copy of the existing ImageGen gym illustration in `public/demo-swing.png`. The current framing overlay and annotations are drawn by the app. The original red overlay in `public/demo-swing-overlay.png` remains a legacy reference. Live-camera landmarks come from local pose estimation.
 
-- `public/demo-swing.png` — camera-free source frame and subdued setup reference.
-- `public/demo-swing-overlay.png` — the same frame with an illustrative pose-tracking overlay.
-
-Both assets were produced with the built-in ImageGen tool and are workspace-bound. Prompt summary: preserve a realistic side-profile athlete performing a two-hand shoulder-height kettlebell swing in a restrained dark gym; for the overlay variant, add only a thin Arena Red landmark skeleton and subtle dotted bell arc, with no text, scores, UI chrome, extra people, or extra equipment.
-
-The overlay is labelled as an interactive sample in the product. It is not presented as a real measurement. Live-camera landmarks remain code-driven.
+The favicon in `public/favicon.svg` uses the same green chevrons as the header.
 
 ## British Maritime Command voice pack
 
@@ -48,6 +38,10 @@ Paths:
 The committed `maritime-command-v2` candidate contains 22 distinct 24 kHz mono MP3 files—11 exact messages for each of two original, non-impersonating Qwen-designed British leadership voices—and totals 323,166 bytes. Male/female phrase totals are 19,300/19,133 ms (0.87% delta), with a 0.036 LU mean-loudness gap. The browser fetches only explicit Vite-hashed same-origin assets, streams each under a fixed 15-second deadline and exact manifest-sized ceiling, and verifies `audio/mpeg`, byte length, and SHA-256 before decoding with Web Audio. There is no runtime speech model, provider call, server function, credential, microphone, or arbitrary asset URL. Accent, energy, naturalness, and intelligibility remain pending blind human listening approval.
 
 VoiceDesign references, raw WAV generations, reusable clone prompts or embeddings, tokens, and credentials belong only in the gitignored `.voice-private/` release archive. They are not application assets and must never be committed or deployed. The exact historical v2 VoiceDesign instruction was not persisted. The new reference generator prevents that gap for future rounds by requiring a private, SHA-256-bound receipt before inference; it does not retroactively reconstruct the v2 prompt or replace human listening. Pinned local/upstream model provenance, the semantic shared brief, mastering constraints, fallback behaviour, and human listening sign-off are documented in [British Maritime Command voice pack](./VOICE_PACK.md).
+
+## Anatomy guide
+
+The [hip hinge](../src/assets/hinge-chart.webp) and [swing sequence](../src/assets/swing-atlas.webp) are native 4K Blender renders made from the [Swing lab rig](rendering.md). Both work without WebGL. They incorporate Z-Anatomy and BodyParts3D geometry and share the [adapted atlas license and credits](atlas.md) under CC BY-SA 4.0.
 
 ## Generated runtime assets
 

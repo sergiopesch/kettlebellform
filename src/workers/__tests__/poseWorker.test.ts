@@ -86,6 +86,40 @@ describe("pose worker live ambiguity boundary", () => {
     await import("../poseWorker");
   });
 
+  it("bypasses a previously stalled GPU on a fresh worker", async () => {
+    await scope.onmessage!(new MessageEvent("message", { data: { type: "initialize", preferCpu: true } }));
+    expect(workerMocks.createFromOptions).toHaveBeenCalledOnce();
+    expect(workerMocks.createFromOptions).toHaveBeenCalledWith(
+      expect.anything(), expect.objectContaining({ baseOptions: expect.objectContaining({ delegate: "CPU" }) })
+    );
+    expect(scope.postMessage).toHaveBeenCalledWith(expect.objectContaining({ type: "ready", delegate: "CPU" }));
+  });
+
+  it.each([
+    ["ANGLE (Google, Vulkan SwiftShader Device)", "CPU"],
+    ["llvmpipe", "CPU"],
+    ["Hardware renderer", "GPU"],
+    [null, "GPU"]
+  ])("selects the initial delegate for %s", async (renderer, delegate) => {
+    const loseContext = vi.fn();
+    vi.stubGlobal("OffscreenCanvas", class {
+      getContext() {
+        return {
+          getExtension: (name: string) => name === "WEBGL_lose_context"
+            ? { loseContext }
+            : renderer && { UNMASKED_RENDERER_WEBGL: 1 },
+          getParameter: () => renderer
+        };
+      }
+    });
+    await scope.onmessage!(new MessageEvent("message", { data: { type: "initialize" } }));
+    expect(loseContext).toHaveBeenCalledOnce();
+    expect(workerMocks.createFromOptions).toHaveBeenCalledWith(
+      expect.anything(), expect.objectContaining({baseOptions: expect.objectContaining({delegate})})
+    );
+    expect(scope.postMessage).toHaveBeenCalledWith({type: "ready", delegate, version: expect.any(String)});
+  });
+
   it("requests two live poses during initialization and every tracker reset", async () => {
     expect(scope.onmessage).not.toBeNull();
     await scope.onmessage!(new MessageEvent("message", { data: { type: "initialize" } }));

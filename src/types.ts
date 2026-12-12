@@ -5,7 +5,7 @@ export type ExperienceLevel = "new" | "trained" | "advanced";
 
 export type CoachingGoal = "technique" | "power" | "conditioning";
 
-export type AnatomyLayerId = "body" | "muscles" | "skeleton" | "gaussian";
+export type AnatomyLayerId = "body" | "muscles" | "skeleton" | "trail";
 
 export type AnatomyLayerState = Record<AnatomyLayerId, boolean>;
 
@@ -76,6 +76,8 @@ export type JointRisk = {
 };
 
 export type AnalysisFrame = {
+  /** Source time of this attempt. Null when no rep owns the observation. */
+  attemptStart?: number | null;
   assessmentStatus: "assessed" | "unassessed";
   phase: SwingPhase;
   repCount: number;

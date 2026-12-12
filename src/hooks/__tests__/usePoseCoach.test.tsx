@@ -16,7 +16,7 @@ const layers: AnatomyLayerState = {
   body: true,
   muscles: false,
   skeleton: true,
-  gaussian: false
+  trail: false
 };
 
 class WorkerStub {
@@ -70,6 +70,7 @@ function CameraHarness() {
   const {
     activeCameraId,
     attachVideo,
+    cameraError,
     cameraOptics,
     cameraOptions,
     endSession,
@@ -83,6 +84,7 @@ function CameraHarness() {
   return (
     <>
       <output aria-label="Camera mode">{mode}</output>
+      <output aria-label="Camera error">{cameraError}</output>
       <button type="button" onClick={() => startCamera()}>
         Start camera
       </button>
@@ -119,6 +121,8 @@ function CameraHarness() {
 }
 
 describe("usePoseCoach camera lifecycle", () => {
+  const originalPermissions = Object.getOwnPropertyDescriptor(navigator, "permissions");
+  const originalDevices = Object.getOwnPropertyDescriptor(navigator, "mediaDevices");
   beforeEach(() => {
     vi.stubGlobal("Worker", WorkerStub);
     vi.stubGlobal("requestAnimationFrame", vi.fn(() => 1));
@@ -128,6 +132,11 @@ describe("usePoseCoach camera lifecycle", () => {
 
   afterEach(() => {
     cleanup();
+    vi.useRealTimers();
+    if (originalPermissions) Object.defineProperty(navigator, "permissions", originalPermissions);
+    else Reflect.deleteProperty(navigator, "permissions");
+    if (originalDevices) Object.defineProperty(navigator, "mediaDevices", originalDevices);
+    else Reflect.deleteProperty(navigator, "mediaDevices");
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
   });
@@ -196,6 +205,95 @@ describe("usePoseCoach camera lifecycle", () => {
     expect(screen.getByRole("status", { name: "Camera mode" })).toHaveTextContent("ready");
   });
 
+  it("discards a permission grant after backgrounding and never resumes on its own", async () => {
+    const user = userEvent.setup();
+    const { stream, track } = createStream();
+    let grant!: (stream: MediaStream) => void;
+    const getUserMedia = vi.fn(() => new Promise<MediaStream>((resolve) => { grant = resolve; }));
+    Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: { getUserMedia } });
+    const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+    render(<CameraHarness />);
+    await user.click(screen.getByRole("button", { name: "Start camera" }));
+    visibility.mockReturnValue("hidden");
+    act(() => { document.dispatchEvent(new Event("visibilitychange")); });
+    expect(screen.getByLabelText("Camera mode")).toHaveTextContent("ready");
+    expect(screen.getByLabelText("Camera error")).toHaveTextContent("hidden");
+
+    visibility.mockReturnValue("visible");
+    act(() => { document.dispatchEvent(new Event("visibilitychange")); });
+    await act(async () => grant(stream));
+    expect(track.stop).toHaveBeenCalledOnce();
+    expect(getUserMedia).toHaveBeenCalledOnce();
+    expect(HTMLMediaElement.prototype.play).not.toHaveBeenCalled();
+  });
+
+  it.each(["denied", "prompt"])("releases capture immediately when camera permission changes from granted to %s", async (state) => {
+    const user = userEvent.setup();
+    const { stream, track } = createStream();
+    const status = Object.assign(new EventTarget(), { state: "granted" });
+    const removeListener = vi.spyOn(status, "removeEventListener");
+    const query = vi.fn().mockResolvedValue(status);
+    Object.defineProperty(navigator, "permissions", { configurable: true, value: { query } });
+    Object.defineProperty(navigator, "mediaDevices", {
+      configurable: true, value: { getUserMedia: vi.fn().mockResolvedValue(stream) }
+    });
+    render(<CameraHarness />);
+    expect(query).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Start camera" }));
+    const video = screen.getByLabelText("Camera feed") as HTMLVideoElement;
+    expect(video.srcObject).toBe(stream);
+    status.state = state;
+    act(() => { status.dispatchEvent(new Event("change")); });
+    expect(track.stop).toHaveBeenCalledOnce();
+    expect(track.onended).toBeNull();
+    expect(video.srcObject).toBeNull();
+    expect(screen.getByLabelText("Camera error")).toHaveTextContent("revoked");
+    expect(screen.getByLabelText("Camera mode")).toHaveTextContent("ready");
+    expect(removeListener).toHaveBeenCalledWith("change", expect.any(Function));
+  });
+
+  it("handles disconnection before optical setup completes", async () => {
+    const user = userEvent.setup();
+    const { stream, track } = createStream({
+      settings: { zoom: 2 },
+      capabilities: { zoom: { min: 1, max: 3 } }
+    });
+    let finishZoom!: () => void;
+    vi.mocked(track.applyConstraints).mockImplementation(
+      () => new Promise<void>((resolve) => { finishZoom = resolve; })
+    );
+    Object.defineProperty(navigator, "mediaDevices", {
+      configurable: true, value: { getUserMedia: vi.fn().mockResolvedValue(stream) }
+    });
+    render(<CameraHarness />);
+    await user.click(screen.getByRole("button", { name: "Start camera" }));
+    expect(screen.getByLabelText("Camera mode")).toHaveTextContent("requesting");
+    act(() => { track.onended?.(new Event("ended")); });
+    expect(screen.getByLabelText("Camera mode")).toHaveTextContent("ready");
+    await act(async () => finishZoom());
+    expect(track.stop).toHaveBeenCalledOnce();
+    expect(HTMLMediaElement.prototype.play).not.toHaveBeenCalled();
+  });
+
+  it("starts the granted feed even when optional zoom adjustments never settle", async () => {
+    vi.useFakeTimers();
+    const { stream, track } = createStream({
+      settings: { zoom: 2 },
+      capabilities: { zoom: { min: 1, max: 3 } }
+    });
+    vi.mocked(track.applyConstraints).mockImplementation(() => new Promise<void>(() => {}));
+    Object.defineProperty(navigator, "mediaDevices", {
+      configurable: true, value: { getUserMedia: vi.fn().mockResolvedValue(stream) }
+    });
+    render(<CameraHarness />);
+    await act(async () => screen.getByRole("button", { name: "Start camera" }).click());
+    expect(screen.getByLabelText("Camera mode")).toHaveTextContent("requesting");
+    await act(async () => { await vi.advanceTimersByTimeAsync(1_500); });
+    expect(screen.getByLabelText("Camera mode")).toHaveTextContent("live");
+    expect(screen.getByLabelText("Camera zoom")).toHaveTextContent("native zoom");
+    expect(track.stop).not.toHaveBeenCalled();
+  });
+
   it("requests the front camera only when selfie view is selected", async () => {
     const user = userEvent.setup();
     const { stream } = createStream({ settings: { facingMode: "user" } });
@@ -241,6 +339,7 @@ describe("usePoseCoach camera lifecycle", () => {
 
     const picker = await screen.findByRole("combobox", { name: "Camera choice" });
     expect(enumerateDevices).toHaveBeenCalledOnce();
+    const oldHandler = first.track.onended;
     await user.selectOptions(picker, "wide");
 
     expect(first.track.stop).toHaveBeenCalledOnce();
@@ -249,6 +348,9 @@ describe("usePoseCoach camera lifecycle", () => {
       video: expect.objectContaining({ deviceId: { exact: "wide" } })
     }));
     await waitFor(() => expect(screen.getByRole("status", { name: "Camera mode" })).toHaveTextContent("live"));
+    act(() => { oldHandler?.call(first.track, new Event("ended")); });
+    expect((screen.getByLabelText("Camera feed") as HTMLVideoElement).srcObject).toBe(second.stream);
+    expect(second.track.stop).not.toHaveBeenCalled();
   });
 
   it("falls back to the preferred room camera when an explicitly selected device disappears", async () => {
@@ -387,6 +489,23 @@ describe("usePoseCoach camera lifecycle", () => {
 
     await waitFor(() => expect(screen.getByRole("status", { name: "Camera mode" })).toHaveTextContent("live"));
     expect(screen.getByLabelText("Camera zoom")).toHaveTextContent("native zoom");
+  });
+
+  it("can coach without optional device metadata or permission APIs", async () => {
+    const user = userEvent.setup();
+    const { stream, track } = createStream();
+    vi.mocked(track.getSettings).mockImplementation(() => { throw new Error("No metadata"); });
+    Object.defineProperty(navigator, "permissions", {
+      configurable: true, value: { query: vi.fn().mockRejectedValue(new Error("Unsupported")) }
+    });
+    Object.defineProperty(navigator, "mediaDevices", {
+      configurable: true, value: { getUserMedia: vi.fn().mockResolvedValue(stream) }
+    });
+    render(<CameraHarness />);
+    await user.click(screen.getByRole("button", { name: "Start selfie camera" }));
+    expect(screen.getByLabelText("Camera mode")).toHaveTextContent("live");
+    expect(screen.getByLabelText("Camera mirror")).toHaveTextContent("mirrored");
+    expect(track.stop).not.toHaveBeenCalled();
   });
 
   it("lets the user correct preview mirroring when a camera omits facing metadata", async () => {

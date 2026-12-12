@@ -1,6 +1,6 @@
-import {
+import type {
   COACH_VOICE_ASSETS,
-  type CoachVoiceAsset
+  CoachVoiceAsset
 } from "./coachVoiceAssets";
 import {
   COACH_VOICE_MESSAGES,
@@ -144,7 +144,6 @@ function cancelResponseBody(
 export function createCoachVoicePackClient(
   options: CoachVoicePackClientOptions = {}
 ): CoachVoicePackClient {
-  const assets = options.assets ?? COACH_VOICE_ASSETS;
   const fetchImpl = options.fetchImpl ?? globalThis.fetch.bind(globalThis);
   const createAudioContext = options.createAudioContext ?? defaultCreateAudioContext;
   const digestSha256 = options.digestSha256 ?? defaultDigestSha256;
@@ -316,6 +315,7 @@ export function createCoachVoicePackClient(
   };
 
   const loadBuffer = async (
+    assets: typeof COACH_VOICE_ASSETS,
     profile: VoiceProfileId,
     cueId: CoachVoiceMessageId,
     signal: AbortSignal
@@ -441,10 +441,13 @@ export function createCoachVoicePackClient(
       // actually resumed. This keeps a failed audio sink from wasting the pack.
       await waitWithSignal(resume, controller.signal);
       throwIfAborted(controller.signal);
+      const assets = options.assets ??
+        (await waitWithSignal(import("./coachVoiceAssets"), controller.signal)).COACH_VOICE_ASSETS;
+      throwIfAborted(controller.signal);
       await waitWithSignal(
         Promise.all(
           MESSAGE_IDS.map((cueId) =>
-            loadBuffer(profile, cueId, controller.signal)
+            loadBuffer(assets, profile, cueId, controller.signal)
           )
         ),
         controller.signal

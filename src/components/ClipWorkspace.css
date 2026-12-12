@@ -1,0 +1,486 @@
+/* The frame, video and overlay share the source aspect ratio. Never letterbox
+   an individual layer or let a native control strip obscure the crop handle. */
+.clip-empty-layout,
+.clip-workspace-layout {
+  --clip-stage-height: clamp(300px, 100svh - 450px, 58svh);
+  min-height: auto;
+  max-width: 1480px;
+  grid-template-columns: minmax(0, 1fr) clamp(335px, 30vw, 390px);
+}
+
+.clip-empty-layout .clip-drop-card {
+  min-height: clamp(590px, calc(100svh - 118px), 760px);
+  padding: 74px 32px 52px;
+}
+
+.clip-drop-card::before {
+  position: absolute;
+  inset: 12px;
+  border: 1px dashed rgb(255 255 255 / 17%);
+  border-radius: var(--radius-small);
+  pointer-events: none;
+  content: "";
+}
+
+.clip-drop-card.is-dragging::before {
+  border-color: var(--accent);
+  background: rgb(var(--accent-rgb) / 6%);
+}
+
+.clip-drop-card .clip-close {
+  inset: 24px 24px auto auto;
+}
+
+.clip-drop-card .clip-upload-icon {
+  width: 64px;
+  height: 64px;
+}
+
+.clip-drop-card h1 {
+  max-width: 12ch;
+  font-size: clamp(3.4rem, 6vw, 5.2rem);
+  text-wrap: balance;
+}
+
+.clip-drop-card > p {
+  max-width: 50ch;
+  text-wrap: pretty;
+}
+
+.clip-drop-hint {
+  margin-top: 10px;
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.clip-drop-card .clip-format-line {
+  gap: 10px;
+  flex-wrap: wrap;
+  justify-content: center;
+  margin-top: 24px;
+}
+
+.clip-drop-card .clip-privacy-line {
+  max-width: 50ch;
+  margin-top: 16px;
+  text-align: left;
+}
+
+.clip-guide-rail .prep-list {
+  list-style: none;
+  margin: 26px 0;
+  padding: 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.clip-guide-rail .prep-list li {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: 14px;
+  align-items: start;
+  padding: 22px 0;
+  border-top: 1px solid var(--line);
+}
+
+.clip-guide-rail .prep-list li > span {
+  color: var(--accent);
+  font: 600 1.4rem/1 "Barlow Condensed", sans-serif;
+}
+
+.clip-guide-rail .prep-list svg {
+  width: 17px;
+  color: var(--line-bright);
+}
+
+.clip-guide-rail .prep-list strong {
+  font-size: 0.88rem;
+}
+
+.clip-guide-rail .prep-list p,
+.clip-workspace-layout .clip-rail-copy,
+.clip-evidence p,
+.clip-workspace-layout .clip-result-cue p {
+  margin-top: 7px;
+  color: var(--muted);
+  font-size: 0.82rem;
+  line-height: 1.55;
+}
+
+.clip-workspace-layout .clip-editor-card,
+.clip-workspace-layout .clip-editor-rail {
+  min-width: 0;
+  align-self: start;
+  padding: clamp(16px, 1.65vw, 26px);
+}
+
+.clip-workspace-layout .clip-editor-heading {
+  margin-bottom: 16px;
+}
+
+.clip-workspace-layout .clip-editor-heading h1 {
+  font-size: clamp(2.25rem, 3.1vw, 3.25rem);
+}
+
+.clip-editor-card .clip-video-stage.has-metadata {
+  min-height: 0;
+  border: none;
+  border-radius: var(--radius-small);
+  box-shadow: 0 0 0 1px var(--line);
+}
+
+/* Let the progress content determine the height, even with larger text.
+   Keep the source video mounted for the decoder while the controls change. */
+.clip-workspace-layout .clip-editor-card.is-analyzing {
+  display: grid;
+  min-height: min(650px, calc(100svh - 130px));
+  padding: 0;
+}
+
+.clip-editor-card.is-analyzing :is(.clip-editor-heading, .clip-video-stage) {
+  position: absolute;
+  inset: 0;
+}
+
+.clip-editor-card.is-analyzing .clip-analysis-overlay {
+  position: relative;
+  border-radius: 0;
+  padding-block: 26px;
+  background: radial-gradient(circle at 30% 40%, rgb(var(--accent-rgb) / 8%), transparent 24rem), var(--surface);
+  backdrop-filter: none;
+}
+
+.clip-workspace-layout .clip-crop-selection::before,
+.clip-workspace-layout .clip-crop-selection::after {
+  border-color: rgb(255 255 255 / 38%);
+}
+
+.clip-workspace-layout .clip-crop-label {
+  max-width: calc(100% - 18px);
+  overflow: hidden;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.clip-workspace-layout .clip-resize-handle {
+  display: grid;
+  place-items: center;
+  right: -2px;
+  bottom: -2px;
+  color: var(--accent-ink);
+  background: var(--accent);
+  border: 0;
+  border-radius: 9px 0 0;
+}
+
+.clip-resize-handle svg {
+  width: 20px;
+  height: 20px;
+  transform: rotate(90deg);
+}
+
+.clip-workspace-layout .clip-timeline-panel {
+  padding-top: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+.clip-workspace-layout .clip-timeline-heading {
+  font-size: 0.73rem;
+  gap: 8px;
+}
+
+.clip-workspace-layout .clip-timeline-track {
+  height: 44px;
+  margin-top: 6px;
+  border-radius: 6px;
+  background:
+    repeating-linear-gradient(90deg, #76767c 0 1px, transparent 1px 5%) top / 100% 34% no-repeat,
+    repeating-linear-gradient(90deg, #47474d 0 1px, transparent 1px 1%) top / 100% 16% no-repeat,
+    #151518;
+}
+
+.clip-timeline-track input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: ew-resize;
+}
+
+.clip-timeline-track:focus-within {
+  outline: 2px solid var(--ink);
+  outline-offset: 3px;
+}
+
+.clip-playhead {
+  position: absolute;
+  inset-block: 0;
+  width: 2px;
+  background: white;
+  box-shadow: 0 0 6px #000;
+  transform: translateX(-50%);
+}
+
+.clip-playhead::before {
+  position: absolute;
+  left: -5px;
+  border-inline: 6px solid transparent;
+  border-top: 8px solid white;
+  content: "";
+}
+
+.clip-workspace-layout .clip-range-fields {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: clamp(12px, 2vw, 28px);
+  margin-top: 6px;
+}
+
+.clip-range-fields > div {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+}
+
+.clip-range-fields > div label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.76rem;
+}
+
+.clip-range-fields > div input[type="range"] {
+  grid-column: 1 / -1;
+  margin: 0;
+  min-width: 0;
+}
+
+.clip-range-fields > div button {
+  min-height: 32px;
+  padding: 0 4px;
+  color: var(--accent);
+  background: transparent;
+  border: 0;
+  border-radius: 4px;
+  font-size: 0.73rem;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.clip-range-fields > div button:hover {
+  background: rgb(var(--accent-rgb) / 10%);
+}
+
+.clip-workspace-layout .clip-editor-actions {
+  display: flex;
+  flex-flow: row wrap;
+  gap: 8px;
+}
+
+.clip-workspace-layout .clip-editor-actions .button {
+  flex: 1 1 auto;
+  margin: 0;
+  min-height: 48px;
+  padding-inline: 12px;
+  font-size: 0.78rem;
+}
+
+.clip-workspace-layout .clip-editor-actions .button-primary {
+  flex-grow: 2;
+}
+
+.clip-workspace-layout .clip-frame-controls {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.clip-workspace-layout .clip-frame-controls .button {
+  padding-inline: 6px;
+}
+
+.clip-workspace-layout .clip-facts :is(dt, dd) {
+  font-size: 0.75rem;
+}
+
+.clip-workspace-layout .clip-local-notice,
+.clip-workspace-layout .clip-cannot-assess p,
+.clip-guide-rail .notice.compact {
+  font-size: 0.76rem;
+}
+
+.clip-inspector {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 760px;
+  margin: 12px auto 0;
+}
+
+.clip-inspector [role="status"] {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  margin-inline-end: auto;
+  text-transform: capitalize;
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+
+.clip-inspector [role="status"] strong {
+  color: var(--ink);
+}
+
+.clip-inspector .button[aria-pressed="true"],
+.clip-evidence button[aria-pressed="true"] {
+  color: var(--accent);
+  border-color: var(--accent);
+  background: rgb(var(--accent-rgb) / 9%);
+}
+
+.clip-workspace-layout .clip-result-summary dt {
+  font-size: 0.65rem;
+}
+
+.clip-editor-rail .signal-section h3 {
+  font-size: 1rem;
+}
+
+.clip-evidence {
+  margin-top: 14px;
+}
+
+.clip-evidence + .clip-evidence {
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+
+.clip-evidence strong {
+  font-size: 0.85rem;
+}
+
+.clip-evidence [role="group"] {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(84px, 1fr));
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.clip-evidence button {
+  display: grid;
+  justify-items: center;
+  gap: 3px;
+  padding: 8px;
+  color: var(--ink);
+  font-size: 0.78rem;
+  font-weight: 650;
+  border-radius: 7px;
+  border: 1px solid var(--control-line);
+  background: var(--surface-soft);
+  cursor: pointer;
+}
+
+.clip-evidence button span {
+  color: var(--muted);
+  font-size: 0.72rem;
+  font-weight: 450;
+  font-variant-numeric: tabular-nums;
+}
+
+.clip-evidence button:hover {
+  border-color: var(--accent);
+}
+
+.clip-workspace-layout > .lab-embedded {
+  grid-column: 1 / -1;
+  min-width: 0;
+  margin-top: 14px;
+}
+
+@media (min-width: 921px) {
+  .clip-workspace-layout .lab-embedded .lab-grid {
+    grid-template-columns: minmax(0, 1fr) clamp(335px, 30vw, 390px);
+    gap: 16px;
+  }
+}
+
+@media (max-width: 880px) {
+  .clip-empty-layout,
+  .clip-workspace-layout {
+    --clip-stage-height: max(320px, 54svh);
+    grid-template-columns: minmax(0, 1fr);
+    padding: 10px;
+    gap: 10px;
+  }
+
+  .clip-workspace-layout .clip-editor-actions .button:not(.button-primary) {
+    width: auto;
+  }
+}
+
+@media (max-width: 540px) {
+  .clip-editor-card .kettlebell-swing-loader {
+    padding: 0;
+  }
+
+  .clip-editor-card .kettlebell-swing-loader__visual {
+    width: min(160px, 38vw);
+  }
+
+  .clip-editor-card .kettlebell-swing-loader__content h2 {
+    font-size: 2.75rem;
+  }
+
+  .clip-empty-layout .clip-drop-card {
+    min-height: 0;
+    padding: 78px 24px 42px;
+  }
+
+  .clip-drop-card .clip-upload-icon {
+    margin-bottom: 22px;
+  }
+
+  .clip-drop-card h1 {
+    font-size: clamp(2.6rem, 11vw, 3.4rem);
+  }
+
+  .clip-workspace-layout .clip-range-fields {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+  }
+
+  .clip-range-fields > div {
+    grid-template-columns: 56px minmax(0, 1fr) auto;
+    column-gap: 8px;
+  }
+
+  .clip-range-fields > div label {
+    display: grid;
+    gap: 2px;
+    font-size: 0.68rem;
+  }
+
+  .clip-range-fields > div input[type="range"] {
+    grid-area: 1 / 2;
+    min-height: 42px;
+  }
+
+  .clip-workspace-layout .clip-editor-actions .button {
+    padding-inline: 6px;
+    gap: 6px;
+    font-size: 0.72rem;
+  }
+
+  .clip-workspace-layout .clip-timeline-heading {
+    font-size: 0.65rem;
+  }
+
+  .clip-inspector .button-quiet {
+    width: 44px;
+    flex-shrink: 0;
+    padding: 0;
+  }
+
+  .clip-inspector .button-quiet span {
+    display: none;
+  }
+}

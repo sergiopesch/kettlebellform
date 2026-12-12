@@ -278,3 +278,103 @@ describe("buildClipAnalysisSummary", () => {
     expect(frames[0].feedback).toBe(feedback);
   });
 });
+
+it("does not carry abandoned hinge cues into successful retries at the same rep count", () => {
+  const frames = [0, 1, 2].flatMap((repCount) => [
+    makeFrame({ repCount, phase: "backswing", feedback: [hingeFeedback], attemptStart: repCount * 1000 }),
+    ...makeFrames(3, { repCount, phase: "drive", attemptStart: repCount * 1000 + 500 }),
+    makeFrame({ repCount: repCount + 1, phase: "float", attemptStart: repCount * 1000 + 500 })
+  ]);
+  const summary = buildClipAnalysisSummary(frames);
+  expect(summary.supportedFrames).toBe(12);
+  expect(summary.primaryCue?.title).toBe("No repeatable adjustment identified");
+});
+
+describe("clip evidence", () => {
+  function makeTimedReps() {
+    return [0, 1, 2].flatMap((repCount) => {
+      const start = 25_000 + repCount * 1_000;
+      const cue = [hingeFeedback];
+      return [
+        // Failed attempt with a better confidence than either valid frame.
+        makeFrame({ repCount, attemptStart: start - 300, sourceTimestamp: start - 300,
+          phase: "backswing", confidence: 1, feedback: cue }),
+        makeFrame({ repCount, attemptStart: start, sourceTimestamp: start,
+          phase: "backswing", confidence: 0.7, feedback: cue }),
+        makeFrame({ repCount, attemptStart: start, sourceTimestamp: start + 80,
+          phase: "drive", confidence: 0.9, feedback: cue }),
+        makeFrame({ repCount, attemptStart: start, sourceTimestamp: start + 160,
+          phase: "drive", confidence: 0.99, assessmentStatus: "unassessed", feedback: cue }),
+        makeFrame({ repCount, attemptStart: start, sourceTimestamp: start + 240,
+          phase: "drive", confidence: 0.99 }),
+        makeFrame({ repCount: repCount + 1, attemptStart: start, sourceTimestamp: start + 320,
+          phase: "float", confidence: 0.9 })
+      ];
+    });
+  }
+
+  it("links one qualified frame carrying the cue per completed attempt at its original media time", () => {
+    const summary = buildClipAnalysisSummary(makeTimedReps());
+    expect(summary.supportedFrames).toBe(12);
+    expect(summary.signals[0].evidence).toEqual([
+      { rep: 1, sourceTimestamp: 25080 },
+      { rep: 2, sourceTimestamp: 26080 },
+      { rep: 3, sourceTimestamp: 27080 }
+    ]);
+  });
+
+  it("needs three supported finishes even when three reps were counted and 12 frames are available", () => {
+    const frames = makeTimedReps();
+    frames[17].confidence = 0.45;
+    frames.splice(6, 0, ...[400, 480, 560, 640].map((offset) => makeFrame({
+      attemptStart: 25_000, sourceTimestamp: 25_000 + offset, repCount: 1, phase: "float"
+    })));
+    const summary = buildClipAnalysisSummary(frames);
+    expect(summary).toMatchObject({ status: "unassessed", supportedFrames: 12, repCount: 3 });
+    expect(summary.signals[0].evidence).toBeUndefined();
+  });
+
+  it("never links a source time without a matching attempt", () => {
+    const frames = makeThreeRepFrames([hingeFeedback]).map((frame, i) => ({ ...frame, sourceTimestamp: i * 90 }));
+    const summary = buildClipAnalysisSummary(frames);
+    expect(summary.status).toBe("unassessed");
+    expect(summary.signals[0].evidence).toBeUndefined();
+  });
+
+  it("does not treat a stream of finish frames as three supported swings", () => {
+    const frames = [1, 2, 3].flatMap((repCount) => [0, 80, 160, 240].map((offset) => makeFrame({
+      repCount, attemptStart: repCount * 1000, sourceTimestamp: repCount * 1000 + offset, feedback: [hingeFeedback]
+    })));
+    expect(buildClipAnalysisSummary(frames)).toMatchObject({
+      status: "unassessed", repCount: 3, supportedFrames: 0, primaryCue: null
+    });
+  });
+
+  it("cannot reach minimum coverage using duplicate or untimed observations", () => {
+    const frames = makeTimedReps();
+    frames[4].sourceTimestamp = frames[2].sourceTimestamp;
+    frames.push(...makeFrames(6, { attemptStart: 25_000, repCount: 1, phase: "float" }));
+    expect(buildClipAnalysisSummary(frames)).toMatchObject({
+      status: "unassessed", supportedFrames: 11, primaryCue: null
+    });
+  });
+
+  it("rejects an attempt interrupted by a gap before the finish", () => {
+    const frames = makeTimedReps();
+    frames[17].sourceTimestamp = 27_600;
+    expect(buildClipAnalysisSummary(frames)).toMatchObject({ status: "unassessed", supportedFrames: 8 });
+  });
+
+  it("does not promote a weaker cue because a phase was sampled more often", () => {
+    const frames = makeTimedReps();
+    const frequent = { ...hingeFeedback, id: "lift", label: "Lift" };
+    for (const frame of frames) {
+      if (frame.phase === "backswing" || frame.phase === "float") {
+        frame.feedback = [frequent];
+        frame.confidence = 0.7;
+      }
+    }
+    const summary = buildClipAnalysisSummary(frames);
+    expect(summary.signals.map((signal) => signal.label)).toEqual([hingeFeedback.label, frequent.label]);
+  });
+});

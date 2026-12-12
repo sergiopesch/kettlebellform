@@ -2,6 +2,8 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ClipAnalysisOptions, ClipAnalysisRunResult } from "../../hooks/usePoseCoach";
+import * as drawing from "../../lib/drawing";
+import { SwingAnalyzer } from "../../lib/swingAnalyzer";
 import { VIDEO_CLIP_LIMITS } from "../../lib/videoClip";
 import VideoClipWorkspace from "../VideoClipWorkspace";
 
@@ -141,6 +143,22 @@ describe("VideoClipWorkspace", () => {
     expect(screen.getByText("1920 × 1080 · 00:25.0")).toBeInTheDocument();
   });
 
+  it("uses the same file checks when dropping a single video", () => {
+    render(<VideoClipWorkspace {...createProps()} />);
+    const target = screen.getByRole("region", { name: "Show us three clear swings" });
+    const file = new File(["clip"], "swings.webm", { type: "video/webm" });
+    fireEvent.dragOver(target);
+    expect(screen.getByText("Release to open this video")).toBeVisible();
+    fireEvent.drop(target, { dataTransfer: { files: [file, file] } });
+    expect(screen.getByRole("alert")).toHaveTextContent("Drop one");
+    fireEvent.drop(target, { dataTransfer: { files: [new File(["x"], "notes.txt")] } });
+    expect(screen.getByRole("alert")).toHaveTextContent(/choose an MP4/i);
+    expect(createObjectUrl).not.toHaveBeenCalled();
+    fireEvent.drop(target, { dataTransfer: { files: [file] } });
+    expect(createObjectUrl).toHaveBeenCalledExactlyOnceWith(file);
+    expect(screen.getByLabelText("Selected source video")).toHaveAttribute("src", "blob:kb-form-1");
+  });
+
   it("revokes a source and restores the uploader when metadata remains pending", async () => {
     vi.useFakeTimers();
     const props = createProps();
@@ -205,6 +223,40 @@ describe("VideoClipWorkspace", () => {
     await waitFor(() => expect(screen.getByText("4.0s selected")).toBeInTheDocument());
     expect(start).toHaveValue("26");
     expect(end).toHaveValue("30");
+  });
+
+  it("seeks when adjusting a boundary and previews only the selected part", () => {
+    const { container } = render(<VideoClipWorkspace {...createProps()} />);
+    chooseFile(container, new File(["clip"], "swings.mp4"));
+    const video = screen.getByLabelText("Selected source video") as HTMLVideoElement;
+    loadMetadata(video, 59.98);
+    expect(screen.getByText(/1920 × 1080 · 01:00.0/)).toBeVisible();
+    const playhead = screen.getByRole("slider", { name: "Scrub source video" });
+    fireEvent.change(playhead, { target: { value: "33.2" } });
+    expect(video.currentTime).toBeCloseTo(33.2);
+    fireEvent.click(screen.getByRole("button", { name: "Set end at playhead" }));
+    fireEvent.change(screen.getByRole("slider", { name: /^Start/ }), { target: { value: "26.8" } });
+    expect(video.currentTime).toBeCloseTo(26.8);
+    expect(screen.getByText("6.4s selected")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Preview selection" }));
+    expect(screen.getByRole("button", { name: "Pause preview" })).toBeEnabled();
+    video.currentTime = 33.3;
+    fireEvent.timeUpdate(video);
+    expect(video.currentTime).toBeCloseTo(26.8);
+    expect(playhead).toHaveValue("26.8");
+    expect(screen.getByRole("button", { name: "Preview selection" })).toBeEnabled();
+  });
+
+  it("ignores a rejected play request after a source is removed", async () => {
+    let rejectPlay!: (error: DOMException) => void;
+    vi.mocked(HTMLMediaElement.prototype.play).mockReturnValueOnce(new Promise<void>((_, reject) => { rejectPlay = reject; }));
+    const { container } = render(<VideoClipWorkspace {...createProps()} />);
+    chooseFile(container, new File(["clip"], "swings.mp4"));
+    loadMetadata(screen.getByLabelText("Selected source video") as HTMLVideoElement);
+    fireEvent.click(screen.getByRole("button", { name: "Play full source" }));
+    fireEvent.click(screen.getByRole("button", { name: "Choose another video" }));
+    await act(async () => rejectPlay(new DOMException("Interrupted", "AbortError")));
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
   it("moves and resizes the analysis crop with distinct keyboard controls", async () => {
@@ -296,6 +348,108 @@ describe("VideoClipWorkspace", () => {
     expect(screen.getByRole("alert")).toHaveTextContent(
       "This video appears damaged or uses a codec this browser cannot decode."
     );
+  });
+
+  it("ignores late results and progress after a cancelled run has been replaced", async () => {
+    let finish!: (run: ClipAnalysisRunResult) => void;
+    const analyze = vi.fn<AnalyzeClip>(() => new Promise<ClipAnalysisRunResult>(() => undefined))
+      .mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+    const { container } = render(<VideoClipWorkspace {...createProps(analyze)} />);
+    chooseFile(container, new File(["clip"], "swings.mp4"));
+    loadMetadata(screen.getByLabelText("Selected source video") as HTMLVideoElement);
+    fireEvent.click(screen.getByRole("button", { name: "Analyze selected 10.0s" }));
+    fireEvent.click(screen.getByRole("button", { name: "Cancel analysis" }));
+    fireEvent.click(screen.getByRole("button", { name: "Analyze selected 10.0s" }));
+    await act(async () => {
+      analyze.mock.calls[0][0].onProgress({ stage: "checking", progress: 0.8, processedFrames: 12, expectedFrames: 15 });
+      finish({ samples: [], processedFrames: 15, supportedFrames: 0, expectedFrames: 15 });
+    });
+    expect(screen.getByRole("progressbar")).toHaveValue(0);
+    expect(screen.queryByRole("heading", { name: "Unable to assess reliably" })).not.toBeInTheDocument();
+  });
+
+  it("links a supported replay sample to the source video and clears it on edit", async () => {
+    const user = userEvent.setup();
+    const landmarks = Array.from({length: 33}, () => ({ x: 0.5, y: 0.5, z: 0, visibility: 1 }));
+    const frame = new SwingAnalyzer().update(
+      { timestamp: 100, landmarks, worldLandmarks: landmarks },
+      { bellKg: 16, heightCm: 175, sideView: true, experience: "trained", goal: "technique" }
+    );
+    const samples = [0, 1, 2].flatMap(repCount => {
+      const attemptStart = (repCount + 1) * 1000;
+      return (["backswing", "drive", "lockout", "float"] as const).map((phase, index) => ({
+        sourceTimestamp: attemptStart + index * 100,
+        analysis: { ...frame, attemptStart, phase, assessmentStatus: "assessed" as const,
+          confidence: 0.9, repCount: index < 2 ? repCount : repCount + 1 }
+      }));
+    });
+    const { container } = render(<VideoClipWorkspace {...createProps(async () => ({
+      samples, processedFrames: 15, supportedFrames: 12, expectedFrames: 15
+    }))} />);
+    const scroll = vi.fn();
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+    chooseFile(container, new File(["video"], "three-swings.mp4", { type: "video/mp4" }));
+    const video = screen.getByLabelText("Selected source video") as HTMLVideoElement;
+    video.parentElement!.scrollIntoView = scroll;
+    loadMetadata(video, 10);
+    await user.click(screen.getByRole("button", { name: "Analyze selected 10.0s" }));
+    await user.click(await screen.findByRole("button", { name: "Rep 2" }));
+    await user.click(screen.getByRole("button", { name: "Drive" }));
+    await user.click(screen.getByRole("button", { name: /Show in video/ }));
+    expect(video.currentTime).toBeCloseTo(2.1);
+    expect(scroll).toHaveBeenCalledOnce();
+    await user.click(screen.getByRole("button", { name: "Adjust selection" }));
+    expect(screen.queryByRole("slider", { name: "Scrub swing" })).not.toBeInTheDocument();
+  });
+
+  it("opens exact source evidence, steps through the recording and draws only after seeking", async () => {
+    const draw = vi.spyOn(drawing, "drawPoseOverlay").mockImplementation(() => undefined);
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+    const landmarks = Array.from({ length: 33 }, () => ({ x: 0.25, y: 0.75, z: 0, visibility: 1 }));
+    const initial = new SwingAnalyzer().update(
+      { timestamp: 100, landmarks, worldLandmarks: landmarks },
+      { bellKg: 16, heightCm: 175, sideView: true, experience: "trained", goal: "technique" }
+    );
+    const cue = { id: "hinge", label: "Hinge", detail: "Push hips back", severity: "watch" as const, score: 0.6 };
+    const samples = [0, 1, 2].flatMap((repCount) => {
+      const attemptStart = 22_000 + repCount * 1_000;
+      return (["backswing", "drive", "lockout", "float"] as const).map((phase, index) => ({
+        sourceTimestamp: attemptStart + index * 85,
+        analysis: { ...initial, attemptStart, phase, assessmentStatus: "assessed" as const,
+          feedback: index === 1 && repCount !== 1 ? [cue] : [],
+          confidence: 0.9, repCount: index < 2 ? repCount : repCount + 1 }
+      }));
+    });
+    const { container } = render(<VideoClipWorkspace {...createProps(async () => ({
+      samples, processedFrames: 12, supportedFrames: 12, expectedFrames: 12
+    }))} />);
+    chooseFile(container, new File(["video"], "swings.mp4"));
+    const video = screen.getByLabelText("Selected source video") as HTMLVideoElement;
+    loadMetadata(video, 30, 1000, 500);
+    fireEvent.change(screen.getByRole("slider", { name: /^End/ }), { target: { value: "30" } });
+    fireEvent.click(screen.getByRole("button", { name: "Analyze selected 10.0s" }));
+    const cueLink = await screen.findByRole("button", { name: /Inspect rep 3 .* for Hinge/ });
+    expect(video.currentTime).toBeCloseTo(22.085, 4);
+    expect(screen.queryByRole("button", { name: /Inspect rep 2/ })).not.toBeInTheDocument();
+    fireEvent.click(cueLink);
+    expect(video.currentTime).toBeCloseTo(24.085, 4);
+    expect(cueLink).toHaveAttribute("aria-pressed", "true");
+    expect(draw).not.toHaveBeenCalled();
+    fireEvent.seeked(video);
+    expect(draw).toHaveBeenCalledOnce();
+    const path = draw.mock.calls[0][5]!;
+    expect(path).toHaveLength(2);
+    expect(path[0].x).toBeCloseTo(0.32);
+    expect(path[0].y).toBeCloseTo(0.73);
+    fireEvent.click(screen.getByRole("button", { name: "Previous analyzed frame" }));
+    expect(video.currentTime).toBe(24);
+    fireEvent.click(screen.getByRole("button", { name: "Next analyzed frame" }));
+    expect(video.currentTime).toBeCloseTo(24.085, 4);
+    fireEvent.click(screen.getByRole("button", { name: "Pose overlay" }));
+    expect(screen.queryByLabelText("Pose evidence overlay")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Adjust selection" }));
+    expect(video.currentTime).toBe(20);
+    expect(screen.queryByRole("button", { name: /Inspect rep/ })).not.toBeInTheDocument();
   });
 
   it("moves focus to the result cue when analysis completes", async () => {

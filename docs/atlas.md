@@ -1,0 +1,66 @@
+# Musculoskeletal atlas
+
+KB FORM uses selected bone and muscle meshes from [Z-Anatomy](https://github.com/Z-Anatomy/Models-of-human-anatomy) to illustrate the kettlebell swing. The geometry is simplified and posed on a standard rig. It can help you follow how the thigh and torso move relative to one another. It cannot reveal an individual lifter’s anatomy, muscle activation, tissue loading or injury risk. The atlas is an educational illustration and has no clinical validation.
+
+In **Swing lab**, choose **Find deepest hinge**, then **Side**. Switch between **Skeleton**, **Muscles** and **Athlete** to compare the same instant. Tap a structure in **Muscles** or **Skeleton** to see its name. Use **Find structure** to locate deeper anatomy, and **Inspect** to follow the selected surface during movement. See [geometry checks and 4K rendering](rendering.md). The **Credits** section below those views lists the original models.
+
+## Model credits and license
+
+The [upstream model credits](https://github.com/Z-Anatomy/Models-of-human-anatomy/blob/bed2eb03d00fa3b99a115c00557ac08033b76b85/Readme.md#models) apply to this adaptation.
+
+- **BodyParts3D - The Database Center for Life Science - CC-BY-SA 2.1 Japan**
+  Kousaku Okubo created the [original BodyParts3D model](https://dbarchive.biosciencedbc.jp/en/bodyparts3d/download.html). See the [original license](https://creativecommons.org/licenses/by-sa/2.1/jp/).
+- **Z-Anatomy - The libre 3D atlas of anatomy - CC-BY-SA 4.0**
+  Gauthier Kervyn adapted the models and designed the atlas. See the [source release license](https://github.com/Z-Anatomy/Models-of-human-anatomy/blob/bb293be456f6d2245191f37752d14ec76894740d/License.txt).
+
+The adapted atlas data in [`src/assets/atlas.bin`](../src/assets/atlas.bin) is distributed under [Creative Commons Attribution-ShareAlike 4.0 International](https://creativecommons.org/licenses/by-sa/4.0/). When sharing the atlas or adaptations, retain both credits and the source and license links, describe any further changes and distribute adapted data under the same license. The [MakeHuman surface model](ATHLETE.md) has separate CC0 provenance.
+
+## What changed in KB FORM
+
+We simplified the source meshes and rigged them to 15 joints. Spheres fitted to the articular surfaces of the femoral and humeral heads place the hip and shoulder pivots. A circle fitted to a side view of the femoral condyles places the knee axis. Long bones follow a single joint. Each kneecap follows a blend of the thigh and shin rotations to track the groove of the femur. The model includes the hip and shoulder labra, knee menisci and interpubic disc.
+
+Each digit follows its own chain of joints around a 34 mm handle, with the thumbs opposed to the fingers. The forearm twist and closed grip are fixed illustrations. The app cannot measure the lifter’s finger positions or grip pressure.
+
+We added vertices along long edges near the shoulders, forearms and hips to make the surfaces bend more smoothly. Each vertex can blend between two joints. The medial fibres of the gluteus maximus follow the pelvis while the lateral fibres follow the thigh. The vasti and short head of the biceps femoris stay anchored to the femur. These approximations allow some tissue overlap in deep flexion. Ambient occlusion is baked into each surface to show depth. The fibre pattern follows estimated mesh axes. The app does not measure fibre directions.
+
+The **Skeleton** layer includes cartilage and discs. The **Muscles** layer includes connective tissue. Part counts refer to named meshes, and several meshes can represent one anatomical structure.
+
+| Layer | Parts | Vertices | Triangles |
+| --- | ---: | ---: | ---: |
+| Skeleton | 301 | 102,754 | 204,607 |
+| Muscles | 474 | 173,615 | 344,046 |
+
+After gzip decompression, a four-byte unsigned little-endian integer gives the byte length of the UTF-8 JSON header. That header contains the model credits, license URL, joint positions and ordered part names and counts. The remaining bytes encode each surface’s positions, texture coordinates, skin weights, tissue and focus labels, ambient occlusion and triangle indices.
+
+## Source and rebuild
+
+The [pinned source revision](https://github.com/Z-Anatomy/Models-of-human-anatomy/tree/bed2eb03d00fa3b99a115c00557ac08033b76b85) contains the same `Z-Anatomy.zip` as the original June 2024 release. Its Git blob ID is `f43cabc6f366b2a6058dd2ed4a2b3c7b9b2492cb`. Only the `Z-Anatomy/Startup.blend` member is needed. The app does not bundle the upstream Blender add-on, Unity application or definition text.
+
+The app uses the committed binary directly. To rebuild it on Linux, run the following commands from the project root with Blender 4.3.2 and Python 3.12. The first step verifies both the archive and the extracted Blender file before any processing.
+
+```bash
+set -eu
+mkdir -p /tmp/kb-atlas
+curl --fail --location \
+  https://raw.githubusercontent.com/Z-Anatomy/Models-of-human-anatomy/bed2eb03d00fa3b99a115c00557ac08033b76b85/Z-Anatomy.zip \
+  --output /tmp/kb-atlas/Z-Anatomy.zip
+echo 'e029688545627bd0214b269e1063143abb580aad72b2c2445d6d8a9a0d9da736  /tmp/kb-atlas/Z-Anatomy.zip' | sha256sum --check
+unzip -p /tmp/kb-atlas/Z-Anatomy.zip Z-Anatomy/Startup.blend > /tmp/kb-atlas/anatomy.blend
+echo '9f08a17ea0115fed80b2a73ecdf0a1bc2ab2f6956f37c593ce23d513ea35afcd  /tmp/kb-atlas/anatomy.blend' | sha256sum --check
+```
+
+The [Blender extractor](../scripts/extract-atlas.py) reads the skeletal, joint and muscular collections. It applies parent transforms, changes the up axis from Z to Y, triangulates faces and records the fraction of connective tissue around each vertex. The pinned input yields 1,310 intermediate meshes with 2,895,820 triangles. Keep `raw.npz` local.
+
+The [atlas builder](../scripts/build-atlas.py) filters and simplifies the geometry and packs it for Three.js. The Python build command replaces the existing atlas. The final check compares the result with the reference build on Linux. Different numeric libraries or processors can produce different output bytes.
+
+```bash
+blender --background --factory-startup --disable-autoexec --python-exit-code 1 \
+  --python scripts/extract-atlas.py -- /tmp/kb-atlas/anatomy.blend /tmp/kb-atlas/raw.npz
+python3 -m venv /tmp/kb-atlas/venv
+/tmp/kb-atlas/venv/bin/python -m pip install \
+  numpy==2.3.5 scipy==1.17.0 fast-simplification==0.2.0 embreex==4.4.0.post1
+OPENBLAS_NUM_THREADS=1 /tmp/kb-atlas/venv/bin/python scripts/build-atlas.py /tmp/kb-atlas/raw.npz src/assets/atlas.bin
+echo '3dc709df10634bd603fd3b2a45ae70f5fd58d82d2621ecca394c3575e8a4cc89  src/assets/atlas.bin' | sha256sum --check
+/tmp/kb-atlas/venv/bin/python scripts/test_atlas.py
+npm test -- src/lib/__tests__/atlas.test.ts
+```

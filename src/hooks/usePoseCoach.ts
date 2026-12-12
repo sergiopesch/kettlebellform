@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { RepRecorder, type Rep } from "../lib/repReview";
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
 import type { Landmark, NormalizedLandmark } from "@mediapipe/tasks-vision";
 import { drawPoseOverlay } from "../lib/drawing";
 import { createCalibrationProfile, SwingAnalyzer } from "../lib/swingAnalyzer";
@@ -58,6 +59,7 @@ export type ClipAnalysisSample = {
 export type ClipAnalysisRunResult = {
   samples: ClipAnalysisSample[];
   processedFrames: number;
+  /** Finite single-person detections. The clip summary separately checks completed attempts. */
   supportedFrames: number;
   expectedFrames: number;
 };
@@ -98,6 +100,9 @@ const CLIP_INFERENCE_TIMEOUT_MS = 15_000;
 const CLIP_END_TOLERANCE_SECONDS = 0.35;
 const LIVE_SUBJECT_REACQUISITION_FRAMES = 3;
 const LIVE_SUBJECT_MAX_GAP_MS = 500;
+const LIVE_STALL_TIMEOUT_MS = 8_000;
+const LIVE_MAX_FRAME_EDGE = 960;
+const CAMERA_ZOOM_TIMEOUT_MS = 1_500;
 const LIVE_SUBJECT_MIN_CORE_VISIBILITY = 0.45;
 
 type SubjectSignature = {
@@ -167,9 +172,10 @@ function pointIsUsable(point: Landmark | NormalizedLandmark | undefined): point 
 
 function pointDistance(
   first: Pick<Landmark, "x" | "y">,
-  second: Pick<Landmark, "x" | "y">
+  second: Pick<Landmark, "x" | "y">,
+  aspect = 1
 ): number {
-  return Math.hypot(first.x - second.x, first.y - second.y);
+  return Math.hypot((first.x - second.x) * aspect, first.y - second.y);
 }
 
 function midpoint(
@@ -181,7 +187,8 @@ function midpoint(
 
 function createSubjectSignature(
   landmarks: NormalizedLandmark[],
-  worldLandmarks: Landmark[]
+  worldLandmarks: Landmark[],
+  aspect: number
 ): SubjectSignature | null {
   const leftShoulder = landmarks[11];
   const rightShoulder = landmarks[12];
@@ -200,7 +207,7 @@ function createSubjectSignature(
 
   const shoulderMidpoint = midpoint(leftShoulder, rightShoulder);
   const hipMidpoint = midpoint(leftHip, rightHip);
-  const torsoScale = pointDistance(shoulderMidpoint, hipMidpoint);
+  const torsoScale = pointDistance(shoulderMidpoint, hipMidpoint, aspect);
   if (!Number.isFinite(torsoScale) || torsoScale < 0.06) {
     return null;
   }
@@ -224,12 +231,12 @@ function createSubjectSignature(
   }
 
   return {
-    centerX: (shoulderMidpoint.x + hipMidpoint.x) / 2,
+    centerX: aspect * (shoulderMidpoint.x + hipMidpoint.x) / 2,
     centerY: (shoulderMidpoint.y + hipMidpoint.y) / 2,
     torsoScale,
-    shoulderRatio: pointDistance(leftShoulder, rightShoulder) / torsoScale,
-    hipRatio: pointDistance(leftHip, rightHip) / torsoScale,
-    torsoDirectionX: (shoulderMidpoint.x - hipMidpoint.x) / torsoScale,
+    shoulderRatio: pointDistance(leftShoulder, rightShoulder, aspect) / torsoScale,
+    hipRatio: pointDistance(leftHip, rightHip, aspect) / torsoScale,
+    torsoDirectionX: aspect * (shoulderMidpoint.x - hipMidpoint.x) / torsoScale,
     torsoDirectionY: (shoulderMidpoint.y - hipMidpoint.y) / torsoScale,
     worldTorsoScale
   };
@@ -277,9 +284,10 @@ function evaluateLiveSubject(
   gate: LiveSubjectGate,
   landmarks: NormalizedLandmark[],
   worldLandmarks: Landmark[],
-  timestamp: number
+  timestamp: number,
+  aspect: number
 ): LiveSubjectDecision {
-  const signature = createSubjectSignature(landmarks, worldLandmarks);
+  const signature = createSubjectSignature(landmarks, worldLandmarks, aspect);
   if (!signature || !Number.isFinite(timestamp)) {
     retainLiveSubjectForReacquisition(gate);
     return "invalid";
@@ -352,7 +360,7 @@ function cameraConstraints(
   deviceId?: string
 ): MediaStreamConstraints {
   const video = {
-    width: { ideal: 960 },
+    width: { ideal: LIVE_MAX_FRAME_EDGE },
     height: { ideal: 720 },
     aspectRatio: { ideal: 4 / 3 },
     frameRate: { ideal: 30, max: 30 },
@@ -391,6 +399,7 @@ function getCameraErrorMessage(error: unknown): string {
 }
 
 async function applyMinimumZoom(track: MediaStreamTrack): Promise<boolean> {
+  let timeout: number | undefined;
   try {
     if (!track.getCapabilities || !track.getSettings || !track.applyConstraints) {
       return false;
@@ -403,31 +412,45 @@ async function applyMinimumZoom(track: MediaStreamTrack): Promise<boolean> {
       return false;
     }
     const existing = track.getConstraints?.() ?? {};
-    await track.applyConstraints({
+    const adjustment = track.applyConstraints({
       ...existing,
       advanced: [
         ...(existing.advanced ?? []),
         { zoom: minimum } as MediaTrackConstraintSet
       ]
     });
+    // A delayed optical control must not leave an already granted camera
+    // running indefinitely behind the setup screen.
+    const appliedInTime = await Promise.race([
+      adjustment.then(() => true),
+      new Promise<false>((resolve) => {
+        timeout = window.setTimeout(() => resolve(false), CAMERA_ZOOM_TIMEOUT_MS);
+      })
+    ]);
+    if (!appliedInTime) return false;
     const applied = (track.getSettings() as ZoomSettings).zoom;
     return Number.isFinite(applied) && applied! <= minimum! + 0.001;
   } catch {
     return false;
+  } finally {
+    if (timeout !== undefined) window.clearTimeout(timeout);
+  }
+}
+
+function readCameraSettings(track: MediaStreamTrack): MediaTrackSettings {
+  try {
+    return track.getSettings?.() ?? {};
+  } catch {
+    // Some browsers grant access without exposing device metadata.
+    return {};
   }
 }
 
 function getCameraOptics(
-  track: MediaStreamTrack,
+  settings: MediaTrackSettings,
   preferredFacingMode: CameraFacingMode,
   minimumZoomApplied: boolean
 ): CameraOptics {
-  let settings: MediaTrackSettings = {};
-  try {
-    settings = track.getSettings?.() ?? {};
-  } catch {
-    // Camera settings are optional diagnostics; keep the granted stream usable.
-  }
   const width = Number.isFinite(settings.width) ? settings.width! : null;
   const height = Number.isFinite(settings.height) ? settings.height! : null;
   const measuredAspect = width && height ? width / height : null;
@@ -451,19 +474,21 @@ function isFinitePose(landmarks: NormalizedLandmark[] | null, worldLandmarks: La
     return false;
   }
 
-  const coordinatesAreFinite = [...landmarks, ...worldLandmarks].every(
-    (point) => Number.isFinite(point.x) && Number.isFinite(point.y) && Number.isFinite(point.z)
-  );
-  const visibilityIsValid = landmarks.every(
-    (point) =>
-      Number.isFinite(point.visibility) &&
-      (point.visibility ?? -1) >= 0 &&
-      (point.visibility ?? 2) <= 1
-  );
-  return coordinatesAreFinite && visibilityIsValid;
+  for (const point of worldLandmarks) {
+    if (!pointIsUsable(point)) return false;
+  }
+  for (const point of landmarks) {
+    if (!pointIsUsable(point) || !Number.isFinite(point.visibility) ||
+        (point.visibility ?? -1) < 0 || (point.visibility ?? 2) > 1) return false;
+  }
+  return true;
 }
 
-export function usePoseCoach(settings: CoachSettings, anatomyLayers: AnatomyLayerState) {
+export function usePoseCoach(
+  settings: CoachSettings,
+  anatomyLayers: AnatomyLayerState,
+  autoReview?: { target: number; onComplete: (reps: Rep[]) => void }
+) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const overlayRef = useRef<HTMLCanvasElement | null>(null);
   const workerRef = useRef<Worker | null>(null);
@@ -478,6 +503,8 @@ export function usePoseCoach(settings: CoachSettings, anatomyLayers: AnatomyLaye
   const liveJobIdRef = useRef(0);
   const liveFrameIdRef = useRef(0);
   const liveSourceTimestampRef = useRef(Number.NEGATIVE_INFINITY);
+  const liveAspectRef = useRef<number | null>(null);
+  const acceptLiveFrameRef = useRef<((frameId: number) => boolean) | null>(null);
   const liveSubjectGateRef = useRef(createLiveSubjectGate());
   const livePoseStateRef = useRef<LivePoseState>("searching");
   const clipJobIdRef = useRef(0);
@@ -494,6 +521,15 @@ export function usePoseCoach(settings: CoachSettings, anatomyLayers: AnatomyLaye
   const preferredFacingModeRef = useRef<CameraFacingMode>("environment");
   const cameraMirroredRef = useRef(false);
 
+  const preferCpuRef = useRef(false);
+  const recorder = useRef(new RepRecorder());
+  const getReplays = useCallback(() => recorder.current.snapshot(), []);
+  const [replayCount, setReplayCount] = useState(0);
+  const resetTracking = useCallback(() => {
+    recorder.current = new RepRecorder();
+    setReplayCount(0);
+    analyzerRef.current.reset();
+  }, []);
   const [modelStatus, setModelStatus] = useState<ModelStatus>("loading");
   const [modelError, setModelError] = useState("");
   const [modelDelegate, setModelDelegate] = useState<"GPU" | "CPU" | null>(null);
@@ -537,7 +573,7 @@ export function usePoseCoach(settings: CoachSettings, anatomyLayers: AnatomyLaye
 
   const clearLiveCoachingState = useCallback(
     (nextState: LivePoseState, message: string, discardCalibration: boolean) => {
-      analyzerRef.current.reset();
+      resetTracking();
       calibrationStartedAtRef.current = 0;
       calibrationSamplesRef.current = [];
       lastUiUpdateRef.current = 0;
@@ -564,7 +600,7 @@ export function usePoseCoach(settings: CoachSettings, anatomyLayers: AnatomyLaye
         );
       }
     },
-    [updateLivePoseState]
+    [resetTracking, updateLivePoseState]
   );
 
   const releaseMatchingFrame = useCallback(
@@ -600,6 +636,12 @@ export function usePoseCoach(settings: CoachSettings, anatomyLayers: AnatomyLaye
   );
 
   useEffect(() => {
+    const previous = settingsRef.current;
+    if (previous.goal !== settings.goal || previous.experience !== settings.experience ||
+        previous.sideView !== settings.sideView) {
+      // A single attempt must use the same phase and view thresholds.
+      analyzerRef.current.interruptTracking();
+    }
     settingsRef.current = settings;
   }, [settings]);
 
@@ -610,6 +652,104 @@ export function usePoseCoach(settings: CoachSettings, anatomyLayers: AnatomyLaye
   useEffect(() => {
     calibrationRef.current = calibration;
   }, [calibration]);
+
+  const releaseCamera = useCallback(() => {
+    liveAspectRef.current = null;
+    streamRef.current?.getTracks().forEach((track) => {
+      track.onended = null;
+      track.stop();
+    });
+    streamRef.current = null;
+    if (videoRef.current) {
+      videoRef.current.srcObject = null;
+    }
+  }, []);
+
+  const endSession = useCallback(() => {
+    const endingLiveJobId = liveJobIdRef.current;
+    cameraRequestIdRef.current += 1;
+    cameraRequestInFlightRef.current = false;
+    releaseCamera();
+    resetLiveSubjectGate(liveSubjectGateRef.current);
+    clearLiveCoachingState("searching", "", true);
+    abandonFrameOperation("live", endingLiveJobId, true);
+    liveJobIdRef.current += 1;
+    liveFrameIdRef.current = 0;
+    liveSourceTimestampRef.current = Number.NEGATIVE_INFINITY;
+    setCameraOptions([]);
+    setActiveCameraId(null);
+    setCameraOptics(null);
+    cameraMirroredRef.current = false;
+    lastUiUpdateRef.current = 0;
+    setSource(null);
+    updateMode("ready");
+    const canvas = overlayRef.current;
+    if (canvas) {
+      canvas.getContext("2d")?.clearRect(0, 0, canvas.width, canvas.height);
+    }
+  }, [
+    abandonFrameOperation,
+    clearLiveCoachingState,
+    releaseCamera,
+    updateMode
+  ]);
+
+  const stopCamera = useCallback((message: string) => {
+    if (!streamRef.current && !cameraRequestInFlightRef.current) return;
+    endSession();
+    setCameraError(message);
+  }, [endSession]);
+
+  useEffect(() => {
+    const leavePage = () => stopCamera("Camera stopped while the page was hidden. Start a new session to continue.");
+    const visibilityChanged = () => {
+      if (document.visibilityState === "hidden") leavePage();
+    };
+    document.addEventListener("visibilitychange", visibilityChanged);
+    window.addEventListener("pagehide", leavePage);
+    return () => {
+      document.removeEventListener("visibilitychange", visibilityChanged);
+      window.removeEventListener("pagehide", leavePage);
+    };
+  }, [stopCamera]);
+
+  useEffect(() => {
+    if (source !== "camera" || !navigator.permissions?.query) return;
+    let disposed = false;
+    let permission: PermissionStatus | undefined;
+    let granted = false;
+    const checkPermission = () => {
+      if (!permission || disposed) return;
+      if (permission.state === "granted") {
+        granted = true;
+      } else if (granted || permission.state === "denied") {
+        stopCamera("Camera access was revoked. Allow camera access for this site, then try again.");
+      }
+    };
+    const watchPermission = async () => {
+      try {
+        const status = await navigator.permissions.query({ name: "camera" as PermissionName });
+        if (disposed) return;
+        status.addEventListener("change", checkPermission);
+        permission = status;
+        checkPermission();
+      } catch {
+        // Camera permission queries are optional. The track still reports its own end.
+      }
+    };
+    void watchPermission();
+    return () => {
+      disposed = true;
+      permission?.removeEventListener("change", checkPermission);
+    };
+  }, [source, stopCamera]);
+
+  const reachedReviewTarget = useEffectEvent((reps: Rep[]) => {
+    if (!autoReview?.target || reps.length < autoReview.target) return false;
+    endSession();
+    autoReview.onComplete(reps);
+    return true;
+  });
 
   useEffect(() => {
     let disposed = false;
@@ -635,8 +775,7 @@ export function usePoseCoach(settings: CoachSettings, anatomyLayers: AnatomyLaye
           inFlightRef.current = null;
         }
         modelReadyRef.current = false;
-        resetLiveSubjectGate(liveSubjectGateRef.current);
-        clearLiveCoachingState("searching", "", true);
+        stopCamera("");
         setModelDelegate(null);
         setModelStatus("error");
         setModelError(message);
@@ -694,7 +833,8 @@ export function usePoseCoach(settings: CoachSettings, anatomyLayers: AnatomyLaye
 
         if (
           modeRef.current !== "live" ||
-          message.jobId !== liveJobIdRef.current
+          message.jobId !== liveJobIdRef.current ||
+          !acceptLiveFrameRef.current?.(message.frameId)
         ) {
           return;
         }
@@ -722,6 +862,8 @@ export function usePoseCoach(settings: CoachSettings, anatomyLayers: AnatomyLaye
           return;
         }
 
+        const aspect = liveAspectRef.current;
+        if (aspect === null) return;
         const poseFrame: PoseFrame = {
           timestamp: message.sourceTimestamp,
           landmarks: message.landmarks!,
@@ -731,7 +873,8 @@ export function usePoseCoach(settings: CoachSettings, anatomyLayers: AnatomyLaye
           liveSubjectGateRef.current,
           poseFrame.landmarks,
           poseFrame.worldLandmarks,
-          poseFrame.timestamp
+          poseFrame.timestamp,
+          aspect
         );
         if (subjectDecision !== "accepted") {
           const discontinuity = subjectDecision === "discontinuity";
@@ -751,6 +894,9 @@ export function usePoseCoach(settings: CoachSettings, anatomyLayers: AnatomyLaye
           setCalibrationMessage("");
         }
         if (calibrationStartedAtRef.current > 0) {
+          // Continue to draw the observed pose while standing-reference
+          // samples are collected, without scoring movement or a replay.
+          analyzerRef.current.interruptTracking();
           calibrationSamplesRef.current.push(poseFrame);
           const elapsed = message.sourceTimestamp - calibrationStartedAtRef.current;
           const sampleProgress = calibrationSamplesRef.current.length / MIN_CALIBRATION_SAMPLES;
@@ -759,13 +905,14 @@ export function usePoseCoach(settings: CoachSettings, anatomyLayers: AnatomyLaye
           setCalibrationProgress(progress);
 
           if (sampleProgress >= 1 && timeProgress >= 1) {
-            const profile = createCalibrationProfile(calibrationSamplesRef.current);
+            const profile = createCalibrationProfile(calibrationSamplesRef.current, aspect);
             calibrationStartedAtRef.current = 0;
+            calibrationSamplesRef.current = [];
             setIsCalibrating(false);
             if (profile) {
               calibrationRef.current = profile;
               setCalibration(profile);
-              analyzerRef.current.reset();
+              resetTracking();
               setCalibrationMessage("Upright reference saved.");
             } else {
               setCalibrationMessage("Reference not saved. Stand tall, side-on, and keep your full body in view.");
@@ -777,8 +924,18 @@ export function usePoseCoach(settings: CoachSettings, anatomyLayers: AnatomyLaye
           const nextAnalysis = analyzerRef.current.update(
             poseFrame,
             settingsRef.current,
-            calibrationRef.current
+            calibrationRef.current,
+            aspect
           );
+          if (video && video.videoHeight) {
+            const count = recorder.current.snapshot().length;
+            recorder.current.record(nextAnalysis, message.sourceTimestamp, aspect);
+            const reps = recorder.current.snapshot();
+            if (count !== reps.length) {
+              if (reachedReviewTarget(reps)) return;
+              setReplayCount(reps.length);
+            }
+          }
           if (canvas && video) {
             drawPoseOverlay(
               canvas,
@@ -804,7 +961,7 @@ export function usePoseCoach(settings: CoachSettings, anatomyLayers: AnatomyLaye
         failWorker("The background pose engine stopped unexpectedly.");
       };
 
-      worker.postMessage({ type: "initialize" });
+      worker.postMessage({ type: "initialize", preferCpu: preferCpuRef.current });
     };
 
     restartWorkerRef.current = (expectedWorker) => {
@@ -844,7 +1001,7 @@ export function usePoseCoach(settings: CoachSettings, anatomyLayers: AnatomyLaye
       }
       workerRef.current = null;
     };
-  }, [clearLiveCoachingState, releaseMatchingFrame, updateLivePoseState]);
+  }, [clearLiveCoachingState, releaseMatchingFrame, resetTracking, stopCamera, updateLivePoseState]);
 
   const cancelCalibration = useCallback(() => {
     calibrationStartedAtRef.current = 0;
@@ -852,46 +1009,6 @@ export function usePoseCoach(settings: CoachSettings, anatomyLayers: AnatomyLaye
     setIsCalibrating(false);
     setCalibrationProgress(0);
   }, []);
-
-  const releaseCamera = useCallback(() => {
-    streamRef.current?.getTracks().forEach((track) => {
-      track.onended = null;
-      track.stop();
-    });
-    streamRef.current = null;
-    if (videoRef.current) {
-      videoRef.current.srcObject = null;
-    }
-  }, []);
-
-  const endSession = useCallback(() => {
-    const endingLiveJobId = liveJobIdRef.current;
-    cameraRequestIdRef.current += 1;
-    cameraRequestInFlightRef.current = false;
-    releaseCamera();
-    resetLiveSubjectGate(liveSubjectGateRef.current);
-    clearLiveCoachingState("searching", "", true);
-    abandonFrameOperation("live", endingLiveJobId, true);
-    liveJobIdRef.current += 1;
-    liveFrameIdRef.current = 0;
-    liveSourceTimestampRef.current = Number.NEGATIVE_INFINITY;
-    setCameraOptions([]);
-    setActiveCameraId(null);
-    setCameraOptics(null);
-    cameraMirroredRef.current = false;
-    lastUiUpdateRef.current = 0;
-    setSource(null);
-    updateMode("ready");
-    const canvas = overlayRef.current;
-    if (canvas) {
-      canvas.getContext("2d")?.clearRect(0, 0, canvas.width, canvas.height);
-    }
-  }, [
-    abandonFrameOperation,
-    clearLiveCoachingState,
-    releaseCamera,
-    updateMode
-  ]);
 
   const refreshCameraOptions = useCallback(async () => {
     const mediaDevices = navigator.mediaDevices;
@@ -929,7 +1046,7 @@ export function usePoseCoach(settings: CoachSettings, anatomyLayers: AnatomyLaye
     facingMode: CameraFacingMode,
     selectedDeviceId?: string
   ) => {
-    if (cameraRequestInFlightRef.current) {
+    if (cameraRequestInFlightRef.current || activeClipRunRef.current || document.visibilityState === "hidden") {
       return;
     }
     const mediaDevices = navigator.mediaDevices;
@@ -979,18 +1096,26 @@ export function usePoseCoach(settings: CoachSettings, anatomyLayers: AnatomyLaye
       if (!videoTrack) {
         throw new DOMException("No video track was returned.", "NotFoundError");
       }
+      const trackEnded = () => {
+        if (cameraRequestIdRef.current === requestId) {
+          stopCamera("The camera disconnected. Check camera access and start a new session.");
+        }
+      };
+      videoTrack.onended = trackEnded;
+      if (videoTrack.readyState === "ended") {
+        trackEnded();
+        return;
+      }
       const minimumZoomApplied = await applyMinimumZoom(videoTrack);
       if (cameraRequestIdRef.current !== requestId) {
-        stream.getTracks().forEach((track) => track.stop());
         return;
       }
 
-      const optics = getCameraOptics(videoTrack, facingMode, minimumZoomApplied);
+      const settings = readCameraSettings(videoTrack);
+      const optics = getCameraOptics(settings, facingMode, minimumZoomApplied);
       cameraMirroredRef.current = optics.mirrored;
       setCameraOptics(optics);
-      const settings = videoTrack.getSettings?.() ?? {};
       setActiveCameraId(settings.deviceId ?? (usedDeviceFallback ? null : selectedDeviceId ?? null));
-      videoTrack.onended = () => endSession();
       lastUiUpdateRef.current = 0;
       updateMode("live");
 
@@ -999,14 +1124,7 @@ export function usePoseCoach(settings: CoachSettings, anatomyLayers: AnatomyLaye
       if (cameraRequestIdRef.current !== requestId) {
         return;
       }
-      releaseCamera();
-      setSource(null);
-      setCameraOptions([]);
-      setCameraOptics(null);
-      setActiveCameraId(null);
-      cameraMirroredRef.current = false;
-      updateMode("ready");
-      setCameraError(getCameraErrorMessage(error));
+      stopCamera(getCameraErrorMessage(error));
     } finally {
       if (cameraRequestIdRef.current === requestId) {
         cameraRequestInFlightRef.current = false;
@@ -1015,9 +1133,9 @@ export function usePoseCoach(settings: CoachSettings, anatomyLayers: AnatomyLaye
   }, [
     abandonFrameOperation,
     clearLiveCoachingState,
-    endSession,
     refreshCameraOptions,
     releaseCamera,
+    stopCamera,
     updateMode
   ]);
 
@@ -1110,9 +1228,9 @@ export function usePoseCoach(settings: CoachSettings, anatomyLayers: AnatomyLaye
     calibrationRef.current = null;
     setCalibration(null);
     setCalibrationMessage("");
-    analyzerRef.current.reset();
+    resetTracking();
     setAnalysis(null);
-  }, [cancelCalibration]);
+  }, [cancelCalibration, resetTracking]);
 
   const cancelClipAnalysis = useCallback(() => {
     activeClipRunRef.current?.cancel();
@@ -1325,14 +1443,27 @@ export function usePoseCoach(settings: CoachSettings, anatomyLayers: AnatomyLaye
           processingTimeoutHandle = 0;
         };
 
+        // A GPU can initialize successfully but stall during inference.
+        // Discard this entire run. The next explicit retry starts on CPU.
+        const failSlowInference = (message: string) => {
+          if (!active || workerRef.current !== worker || modelDelegate !== "GPU") {
+            settleError(new Error(message));
+            return;
+          }
+          preferCpuRef.current = true;
+          settleError(new Error(message + " Retry when the CPU model is ready."), false);
+          restartWorkerRef.current(worker);
+        };
+
         const armProcessingTimeout = (operation: InFlightFrame) => {
           clearProcessingTimeout();
           processingTimeoutHandle = window.setTimeout(() => {
             processingTimeoutHandle = 0;
-            const message = operation.transferred
-              ? "The pose engine stopped responding while analyzing a video frame."
-              : "Extracting a video frame took too long.";
-            settleError(new Error(message));
+            if (operation.transferred) {
+              failSlowInference("The pose engine stopped responding while analyzing a video frame.");
+            } else {
+              settleError(new Error("Extracting a video frame took too long."));
+            }
           }, operation.transferred ? CLIP_INFERENCE_TIMEOUT_MS : CLIP_EXTRACTION_TIMEOUT_MS);
         };
 
@@ -1374,8 +1505,8 @@ export function usePoseCoach(settings: CoachSettings, anatomyLayers: AnatomyLaye
               sourceCrop.width,
               sourceCrop.height,
               {
-                resizeWidth: Math.round(output.width),
-                resizeHeight: Math.round(output.height),
+                resizeWidth: expectedOutput.width,
+                resizeHeight: expectedOutput.height,
                 resizeQuality: "medium"
               }
             );
@@ -1441,10 +1572,13 @@ export function usePoseCoach(settings: CoachSettings, anatomyLayers: AnatomyLaye
                   worldLandmarks: result.worldLandmarks!
                 },
                 clipSettings,
-                null
+                null,
+                expectedOutput.width / expectedOutput.height
               );
               samples.push({ sourceTimestamp: result.sourceTimestamp, analysis: analysisFrame });
               supportedFrames += 1;
+            } else {
+              clipAnalyzer.interruptTracking();
             }
 
             const mediaProgress = Math.min(
@@ -1627,7 +1761,11 @@ export function usePoseCoach(settings: CoachSettings, anatomyLayers: AnatomyLaye
             video.playbackRate = modelDelegate === "CPU" ? 2 : 4;
             onProgress({ stage: "finding", progress: 0.1, processedFrames, expectedFrames });
             totalTimeoutHandle = window.setTimeout(() => {
-              settleError(new Error("Analysis took too long. Try a tighter frame or shorter selection."));
+              if (inFlightRef.current?.transferred) {
+                failSlowInference("Analysis took too long.");
+              } else {
+                settleError(new Error("Analysis took too long. Try a tighter frame or shorter selection."));
+              }
             }, CLIP_TOTAL_TIMEOUT_MS);
             await video.play();
             if (!active) {
@@ -1648,12 +1786,18 @@ export function usePoseCoach(settings: CoachSettings, anatomyLayers: AnatomyLaye
   );
 
   useEffect(() => {
-    if (mode !== "live" || modelStatus !== "ready") {
-      return;
+    if (mode !== "live") return;
+    if (modelStatus !== "ready") {
+      // Switching cameras can replace a worker while the next stream opens.
+      const timeout = window.setTimeout(() => {
+        stopCamera("The pose engine did not start. Wait for the model to load, then try again.");
+      }, LIVE_STALL_TIMEOUT_MS);
+      return () => window.clearTimeout(timeout);
     }
 
     const video = videoRef.current;
     if (!video) {
+      stopCamera("The camera preview is unavailable. Start a new session to try again.");
       return;
     }
 
@@ -1670,27 +1814,77 @@ export function usePoseCoach(settings: CoachSettings, anatomyLayers: AnatomyLaye
     let active = true;
     let videoFrameHandle = 0;
     let animationFrameHandle = 0;
+    let canResize = true;
     const jobId = liveJobIdRef.current;
-    const syncVideoDimensions = () => {
-      if (!active || video.videoWidth < 1 || video.videoHeight < 1) {
-        return;
+    const isCurrent = () =>
+      active && modeRef.current === "live" && liveJobIdRef.current === jobId && streamRef.current === stream;
+    const feedFailed = () => {
+      if (isCurrent()) stopCamera("The camera feed stopped. Check camera access and try again.");
+    };
+    const stalled = () => {
+      if (!isCurrent()) return;
+      const operation = inFlightRef.current;
+      if (operation?.channel === "live" && operation.jobId === jobId && operation.transferred) {
+        // endSession discards and replaces a worker that still owns a frame.
+        preferCpuRef.current = true;
+        stopCamera("Pose analysis stopped responding. Start a new session to retry on the CPU.");
+      } else {
+        feedFailed();
       }
+    };
+
+    // Media timestamps can freeze along with the feed. Only a matching result
+    // can extend the wall-clock deadline, never a queued video callback.
+    let firstFreshFrame = liveFrameIdRef.current;
+    let watchdog = window.setTimeout(stalled, LIVE_STALL_TIMEOUT_MS);
+    const expireGuidance = () => {
+      if (!isCurrent()) return;
+      firstFreshFrame = liveFrameIdRef.current;
+      resetLiveSubjectGate(liveSubjectGateRef.current);
+      clearLiveCoachingState("searching", "", true);
+      watchdog = window.setTimeout(stalled, LIVE_STALL_TIMEOUT_MS - LIVE_SUBJECT_MAX_GAP_MS);
+    };
+    const syncVideoDimensions = () => {
+      if (!isCurrent() || video.videoWidth < 1 || video.videoHeight < 1) return false;
+      const aspect = video.videoWidth / video.videoHeight;
+      if (liveAspectRef.current !== null && liveAspectRef.current !== aspect) {
+        // Camera rotation changes the projection. Drop queued results from
+        // the old image plane as well as any reference collected there.
+        firstFreshFrame = liveFrameIdRef.current;
+        resetLiveSubjectGate(liveSubjectGateRef.current);
+        clearLiveCoachingState("searching", "Camera orientation changed. Set a new upright reference.", true);
+      }
+      liveAspectRef.current = aspect;
       setCameraOptics((current) => current ? {
         ...current,
         width: video.videoWidth,
         height: video.videoHeight,
-        aspectRatio: video.videoWidth / video.videoHeight
+        aspectRatio: aspect
       } : current);
+      return true;
+    };
+    const currentDimensions = () => {
+      if (video.videoWidth < 1 || video.videoHeight < 1) return false;
+      return video.videoWidth / video.videoHeight === liveAspectRef.current || syncVideoDimensions();
+    };
+    acceptLiveFrameRef.current = (frameId) => {
+      if (!isCurrent() || !currentDimensions() || frameId < firstFreshFrame) return false;
+      window.clearTimeout(watchdog);
+      watchdog = window.setTimeout(expireGuidance, LIVE_SUBJECT_MAX_GAP_MS);
+      return true;
     };
     video.addEventListener("loadedmetadata", syncVideoDimensions);
     video.addEventListener("resize", syncVideoDimensions);
+    video.addEventListener("error", feedFailed);
+    video.addEventListener("ended", feedFailed);
 
     const submitFrame = async (sourceTimestamp: number) => {
       if (
-        !active ||
+        !isCurrent() ||
         inFlightRef.current ||
         bitmapExtractionLeaseRef.current ||
-        video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA
+        video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA ||
+        !currentDimensions()
       ) {
         return;
       }
@@ -1713,8 +1907,19 @@ export function usePoseCoach(settings: CoachSettings, anatomyLayers: AnatomyLaye
       };
       inFlightRef.current = operation;
       let frame: ImageBitmap | null = null;
+      const { videoWidth, videoHeight } = video;
+      const scale = LIVE_MAX_FRAME_EDGE / Math.max(videoWidth, videoHeight);
+      const resize = canResize && scale < 1 && videoWidth > 0 && videoHeight > 0;
       try {
-        const extraction = createImageBitmap(video);
+        // Some devices ignore the requested dimensions and return full HD or
+        // larger frames. Limit the worker transfer without reducing preview size.
+        const extraction = resize
+          ? createImageBitmap(video, {
+              resizeWidth: Math.max(1, Math.round(videoWidth * scale)),
+              resizeHeight: Math.max(1, Math.round(videoHeight * scale)),
+              resizeQuality: "medium"
+            })
+          : createImageBitmap(video);
         bitmapExtractionLeaseRef.current = extraction;
         try {
           frame = await extraction;
@@ -1724,7 +1929,8 @@ export function usePoseCoach(settings: CoachSettings, anatomyLayers: AnatomyLaye
           }
         }
         if (
-          !active ||
+          !isCurrent() ||
+          currentFrameId < firstFreshFrame ||
           workerRef.current !== worker ||
           inFlightRef.current !== operation
         ) {
@@ -1747,6 +1953,7 @@ export function usePoseCoach(settings: CoachSettings, anatomyLayers: AnatomyLaye
         worker.postMessage(request, [frame]);
         operation.transferred = true;
       } catch {
+        if (resize && !frame) canResize = false;
         if (frame && !operation.transferred) {
           frame.close();
         }
@@ -1757,40 +1964,32 @@ export function usePoseCoach(settings: CoachSettings, anatomyLayers: AnatomyLaye
     };
 
     const scheduleVideoFrame = () => {
-      if (!active) {
+      if (!isCurrent()) {
         return;
       }
-      if ("requestVideoFrameCallback" in video) {
+      if (typeof video.requestVideoFrameCallback === "function") {
         videoFrameHandle = video.requestVideoFrameCallback((_now, metadata) => {
           void submitFrame(metadata.mediaTime * 1_000);
           scheduleVideoFrame();
         });
       } else {
-        animationFrameHandle = requestAnimationFrame((now) => {
-          void submitFrame(now);
+        animationFrameHandle = requestAnimationFrame(() => {
+          // A display refresh does not imply that the camera produced a new frame.
+          void submitFrame(video.currentTime * 1_000);
           scheduleVideoFrame();
         });
       }
     };
 
-    void video.play().then(scheduleVideoFrame).catch(() => {
-      if (!active) {
-        return;
-      }
-      cameraRequestIdRef.current += 1;
-      releaseCamera();
-      setSource(null);
-      setCameraOptions([]);
-      setActiveCameraId(null);
-      setCameraOptics(null);
-      cameraMirroredRef.current = false;
-      updateMode("ready");
-      setCameraError("The camera feed could not start. Check camera access and try again.");
-    });
+    void video.play().then(scheduleVideoFrame).catch(feedFailed);
     return () => {
       active = false;
+      acceptLiveFrameRef.current = null;
+      window.clearTimeout(watchdog);
       video.removeEventListener("loadedmetadata", syncVideoDimensions);
       video.removeEventListener("resize", syncVideoDimensions);
+      video.removeEventListener("error", feedFailed);
+      video.removeEventListener("ended", feedFailed);
       if (videoFrameHandle && "cancelVideoFrameCallback" in video) {
         video.cancelVideoFrameCallback(videoFrameHandle);
       }
@@ -1804,7 +2003,7 @@ export function usePoseCoach(settings: CoachSettings, anatomyLayers: AnatomyLaye
         inFlightRef.current = null;
       }
     };
-  }, [abandonFrameOperation, getNextEngineTimestamp, mode, modelStatus, releaseCamera, updateMode]);
+  }, [clearLiveCoachingState, getNextEngineTimestamp, mode, modelStatus, stopCamera, updateMode]);
 
   useEffect(
     () => () => {
@@ -1824,6 +2023,8 @@ export function usePoseCoach(settings: CoachSettings, anatomyLayers: AnatomyLaye
   }, []);
 
   return {
+    getReplays,
+    replayCount,
     attachVideo: setVideoElement,
     attachOverlay: setOverlayElement,
     modelStatus,

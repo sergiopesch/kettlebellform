@@ -8,6 +8,8 @@ import {
   directionAngleFromScreenVertical,
   distance3,
   jointAngle,
+  length2,
+  length3,
   mean,
   median,
   midpoint2,
@@ -32,12 +34,14 @@ type MetricSample = {
   timestamp: number;
   hipAngle: number;
   hipFlexionDelta: number;
-  kneeFlexionDelta: number;
-  wristHeight: number;
   wristDepth: number;
 };
 
 type BasicMetrics = {
+  leftHipAngle: number;
+  rightHipAngle: number;
+  leftKneeAngle: number;
+  rightKneeAngle: number;
   hipAngle: number;
   kneeAngle: number;
   torsoLean: number;
@@ -59,7 +63,8 @@ const MAX_UPRIGHT_TORSO_LEAN = 20;
 const MAX_HIP_CALIBRATION_JITTER = 4;
 const MAX_KNEE_CALIBRATION_JITTER = 4;
 const MAX_TORSO_CALIBRATION_JITTER = 3.5;
-const MAX_TRACKING_GAP_MS = 350;
+export const MAX_TRACKING_GAP_MS = 350;
+export const MIN_FRAME_CONFIDENCE = 0.62;
 const MAX_REP_DURATION_MS = 3500;
 const MIN_TRACKING_VISIBILITY = 0.58;
 const MIN_WRIST_VISIBILITY = 0.55;
@@ -101,29 +106,30 @@ const trackingIndices = [
   POSE.rightWrist
 ];
 
-const requiredFullBodyIndices = [
-  ...calibrationIndices,
-  POSE.leftWrist,
-  POSE.rightWrist
-];
+function continuousTimestamp(timestamp: number, previous?: number): boolean {
+  return Number.isFinite(timestamp) && timestamp >= 0 &&
+    (previous === undefined || (timestamp > previous && timestamp - previous <= MAX_TRACKING_GAP_MS));
+}
 
-export function createCalibrationProfile(samples: PoseFrame[]): CalibrationProfile | null {
-  if (samples.length < MIN_CALIBRATION_SAMPLES) {
+/** Aspect is the width / height of the image that produced the landmarks. */
+export function createCalibrationProfile(samples: PoseFrame[], aspect = 1): CalibrationProfile | null {
+  if (samples.length < MIN_CALIBRATION_SAMPLES || !(aspect > 0) || !Number.isFinite(aspect) ||
+      !samples.every(({ timestamp }, i) => continuousTimestamp(timestamp, samples[i - 1]?.timestamp))) {
     return null;
   }
 
   const measured = samples
-    .filter((sample) => Number.isFinite(sample.timestamp) && hasBasicLandmarks(sample.landmarks, sample.worldLandmarks))
+    .filter((sample) => hasRequiredLandmarks(sample, calibrationIndices))
     .map((sample) => ({
       timestamp: sample.timestamp,
-      metrics: measureBasic(sample.landmarks, sample.worldLandmarks)
+      metrics: measureBasic(sample.landmarks, sample.worldLandmarks, aspect)
     }))
     .filter(
       ({ metrics }) =>
         isFiniteBasicMetrics(metrics) &&
         metrics.visibility >= MIN_CALIBRATION_VISIBILITY &&
-        metrics.hipAngle >= MIN_UPRIGHT_HIP_ANGLE &&
-        metrics.kneeAngle >= MIN_UPRIGHT_KNEE_ANGLE &&
+        Math.min(metrics.leftHipAngle, metrics.rightHipAngle) >= MIN_UPRIGHT_HIP_ANGLE &&
+        Math.min(metrics.leftKneeAngle, metrics.rightKneeAngle) >= MIN_UPRIGHT_KNEE_ANGLE &&
         metrics.torsoLean <= MAX_UPRIGHT_TORSO_LEAN
     );
 
@@ -135,10 +141,10 @@ export function createCalibrationProfile(samples: PoseFrame[]): CalibrationProfi
   }
 
   const timestamps = measured.map(({ timestamp }) => timestamp);
-  if (timestamps.some((timestamp, index) => index > 0 && timestamp <= timestamps[index - 1])) {
+  if (!timestamps.every((timestamp, index) => continuousTimestamp(timestamp, timestamps[index - 1]))) {
     return null;
   }
-  const duration = Math.max(...timestamps) - Math.min(...timestamps);
+  const duration = timestamps[timestamps.length - 1] - timestamps[0];
   if (duration < MIN_CALIBRATION_DURATION_MS) {
     return null;
   }
@@ -146,10 +152,12 @@ export function createCalibrationProfile(samples: PoseFrame[]): CalibrationProfi
   const hipAngles = measured.map(({ metrics }) => metrics.hipAngle);
   const kneeAngles = measured.map(({ metrics }) => metrics.kneeAngle);
   const torsoLeans = measured.map(({ metrics }) => metrics.torsoLean);
-  const hipJitter = standardDeviation(hipAngles);
+  // Opposite errors on the two sides can cancel out in a bilateral mean.
+  const jitter = (key: keyof BasicMetrics) => standardDeviation(measured.map(({ metrics }) => metrics[key]));
+  const hipJitter = Math.max(jitter("leftHipAngle"), jitter("rightHipAngle"));
   if (
     hipJitter > MAX_HIP_CALIBRATION_JITTER ||
-    standardDeviation(kneeAngles) > MAX_KNEE_CALIBRATION_JITTER ||
+    Math.max(jitter("leftKneeAngle"), jitter("rightKneeAngle")) > MAX_KNEE_CALIBRATION_JITTER ||
     standardDeviation(torsoLeans) > MAX_TORSO_CALIBRATION_JITTER
   ) {
     return null;
@@ -175,64 +183,70 @@ export class SwingAnalyzer {
   private wristTrail = [] as Array<{ x: number; y: number; z: number }>;
   private repProgress: RepProgress = "idle";
   private repStartedAt = 0;
+  private completedStart: number | null = null;
   private lastFrameAt: number | null = null;
   private lastRepAt = Number.NEGATIVE_INFINITY;
 
   reset(): void {
     this.phase = "waiting";
     this.repCount = 0;
-    this.clearTrackingState();
+    this.interruptTracking();
     this.lastFrameAt = null;
     this.lastRepAt = Number.NEGATIVE_INFINITY;
   }
 
-  update(frame: PoseFrame, settings: CoachSettings, calibration?: CalibrationProfile | null): AnalysisFrame {
+  update(frame: PoseFrame, settings: CoachSettings, calibration?: CalibrationProfile | null, aspect = 1): AnalysisFrame {
     const profile = calibration ?? DEFAULT_PROFILE;
     const now = frame.timestamp;
-    const timelineBroken =
-      this.lastFrameAt !== null &&
-      (!Number.isFinite(now) || now <= this.lastFrameAt || now - this.lastFrameAt > MAX_TRACKING_GAP_MS);
-
-    if (timelineBroken) {
-      this.clearTrackingState();
+    if (!Number.isFinite(now) || now < 0 || (this.lastFrameAt !== null && now <= this.lastFrameAt)) {
+      // A stale frame cannot seed a new attempt or move the clock backwards.
+      this.interruptTracking();
+      return createNoAssessmentFrame(frame, this.repCount);
     }
-    this.lastFrameAt = Number.isFinite(now) ? now : null;
+    if (this.lastFrameAt !== null && now - this.lastFrameAt > MAX_TRACKING_GAP_MS) this.interruptTracking();
+    this.lastFrameAt = now;
 
-    if (!Number.isFinite(now) || !hasTrackingLandmarks(frame.landmarks, frame.worldLandmarks)) {
-      this.clearTrackingState();
+    if (!(aspect > 0) || !Number.isFinite(aspect) || !hasRequiredLandmarks(frame, trackingIndices)) {
+      this.interruptTracking();
       return createNoAssessmentFrame(frame, this.repCount);
     }
 
-    const metrics = measureSwing(frame.landmarks, frame.worldLandmarks, profile, settings, this.history, now);
+    const basic = measureBasic(frame.landmarks, frame.worldLandmarks, aspect);
+    if (!isFiniteBasicMetrics(basic)) {
+      this.interruptTracking();
+      return createNoAssessmentFrame(frame, this.repCount);
+    }
+    const metrics = measureSwing(frame, basic, profile, settings, this.history, aspect);
     const sample = {
       timestamp: now,
       hipAngle: metrics.hipAngle,
       hipFlexionDelta: metrics.hipFlexionDelta,
-      kneeFlexionDelta: metrics.kneeFlexionDelta,
-      wristHeight: metrics.wristHeight,
       wristDepth: metrics.wristDepth
     };
 
     const previous = this.history.at(-1);
-    const dt = previous ? Math.max(16, now - previous.timestamp) / 1000 : 1 / 30;
-    const hipVelocity = previous ? (sample.hipFlexionDelta - previous.hipFlexionDelta) / dt : 0;
+    const hipVelocity = previous
+      ? 1_000 * (sample.hipFlexionDelta - previous.hipFlexionDelta) / (now - previous.timestamp)
+      : 0;
     metrics.repVelocity = Math.abs(hipVelocity);
 
-    const wristVisibility = visibilityOf(frame.landmarks, [POSE.leftWrist, POSE.rightWrist]);
-    const fullBodyVisible = requiredFullBodyIndices.every(
-      (index) => (frame.landmarks[index]?.visibility ?? 0) >= MIN_REQUIRED_LANDMARK_VISIBILITY
-    );
+    if (!Object.values(metrics).every(Number.isFinite)) {
+      this.interruptTracking();
+      return createNoAssessmentFrame(frame, this.repCount);
+    }
+    const confidence = clamp(metrics.visibility * 0.58 + metrics.cameraQuality * 0.42, 0, 1);
     const trackingReady =
       metrics.visibility >= MIN_TRACKING_VISIBILITY &&
-      wristVisibility >= MIN_WRIST_VISIBILITY &&
-      fullBodyVisible &&
+      confidence >= MIN_FRAME_CONFIDENCE &&
+      frame.landmarks[POSE.leftWrist].visibility >= MIN_WRIST_VISIBILITY &&
+      frame.landmarks[POSE.rightWrist].visibility >= MIN_WRIST_VISIBILITY &&
       metrics.cameraQuality >= MIN_CAMERA_QUALITY;
     if (!trackingReady) {
-      this.clearTrackingState();
+      this.interruptTracking();
       return createNoAssessmentFrame(frame, this.repCount, metrics);
     }
 
-    const hasMotion = hasRecentMotion(this.history, sample, hipVelocity);
+    const hasMotion = hasRecentMotion(this.history, sample);
     this.history.push(sample);
     this.history = this.history.filter((item) => now - item.timestamp < 4500);
 
@@ -241,21 +255,32 @@ export class SwingAnalyzer {
 
     const thresholds = getThresholds(settings);
     this.phase = classifyPhase(metrics, hipVelocity, thresholds, hasMotion);
-    const completedRep = this.advanceRepState(this.phase, metrics, now, thresholds);
-    const isRecentCompletedRep = Number.isFinite(this.lastRepAt) && now - this.lastRepAt <= 450;
-    const shouldAssess =
-      this.phase !== "waiting" &&
-      (this.repProgress !== "idle" || completedRep || isRecentCompletedRep);
-    const feedback = shouldAssess ? buildFeedback(metrics, settings, this.phase, thresholds) : [];
+    if (!hasMotion) this.repProgress = "idle";
+    if (
+      this.phase === "drive" && this.repProgress === "backswing" &&
+      !this.history.some((prior) => prior.timestamp >= this.repStartedAt &&
+        prior.hipFlexionDelta - sample.hipFlexionDelta >= MIN_RECENT_MOTION_DEGREES)
+    ) {
+      // Fast sampling can turn a fraction of a degree of jitter into a
+      // large velocity. Require observed extension before accepting a drive.
+      this.phase = "waiting";
+    }
+    if (this.phase !== "float" && this.phase !== "lockout") this.completedStart = null;
+    this.advanceRepState(this.phase, now);
+    const attemptStart = this.repProgress !== "idle" ? this.repStartedAt :
+      now - this.lastRepAt <= 450 ? this.completedStart : null;
+    const shouldAssess = this.phase !== "waiting" && attemptStart !== null;
+    const feedback = shouldAssess ? buildFeedback(metrics, basic, frame.landmarks, profile, this.phase, thresholds) : [];
     const jointRisks = shouldAssess ? buildJointRisks(frame.landmarks, metrics, feedback) : [];
     const score = shouldAssess ? scoreFrame(metrics, feedback) : 0;
 
     return {
+      attemptStart: shouldAssess ? attemptStart : null,
       assessmentStatus: shouldAssess ? "assessed" : "unassessed",
-      phase: this.phase,
+      phase: shouldAssess ? this.phase : "waiting",
       repCount: this.repCount,
       score,
-      confidence: clamp(metrics.visibility * 0.58 + metrics.cameraQuality * 0.42, 0, 1),
+      confidence,
       metrics,
       feedback,
       jointRisks,
@@ -265,20 +290,17 @@ export class SwingAnalyzer {
     };
   }
 
-  private clearTrackingState(): void {
+  // Discard the current attempt without erasing completed reps.
+  interruptTracking(): void {
     this.phase = "waiting";
+    this.completedStart = null;
     this.history = [];
     this.wristTrail = [];
     this.repProgress = "idle";
     this.repStartedAt = 0;
   }
 
-  private advanceRepState(
-    phase: SwingPhase,
-    metrics: SwingMetrics,
-    now: number,
-    thresholds: { bottom: number; top: number }
-  ): boolean {
+  private advanceRepState(phase: SwingPhase, now: number): void {
     if (this.repProgress !== "idle" && now - this.repStartedAt > MAX_REP_DURATION_MS) {
       this.repProgress = "idle";
       this.repStartedAt = 0;
@@ -286,61 +308,69 @@ export class SwingAnalyzer {
 
     if (phase === "backswing") {
       if (this.repProgress === "idle" || this.repProgress === "drive") {
+        this.completedStart = null;
         this.repProgress = "backswing";
         this.repStartedAt = now;
       }
-      return false;
+      return;
     }
 
     if (phase === "drive" && this.repProgress === "backswing") {
       this.repProgress = "drive";
-      return false;
+      return;
     }
 
     if (phase === "float" || phase === "lockout") {
-      const completed =
-        this.repProgress === "drive" &&
-        metrics.hipFlexionDelta <= thresholds.top &&
-        metrics.wristHeight > 0.18 &&
-        now - this.lastRepAt > MIN_REP_INTERVAL_MS;
+      const completed = this.repProgress === "drive" && now - this.lastRepAt >= MIN_REP_INTERVAL_MS;
 
       this.repProgress = "idle";
-      this.repStartedAt = 0;
       if (completed) {
+        this.completedStart = this.repStartedAt;
         this.repCount += 1;
         this.lastRepAt = now;
       }
-      return completed;
+      this.repStartedAt = 0;
     }
-
-    return false;
   }
 }
 
-function hasBasicLandmarks(landmarks: NormalizedLandmark[], worldLandmarks: Landmark[]): boolean {
-  return calibrationIndices.every(
-    (index) => isFiniteImageLandmark(landmarks[index]) && isFiniteWorldLandmark(worldLandmarks[index])
-  );
+function hasRequiredLandmarks({ landmarks, worldLandmarks }: PoseFrame, indices: number[]): boolean {
+  return indices.every((index) => {
+    const point = landmarks[index];
+    const world = worldLandmarks[index];
+    // Both wrists are checked separately before admitting an assessment.
+    // Keep view diagnostics available for the single-hand preview below.
+    const minimum = index === POSE.leftWrist || index === POSE.rightWrist
+      ? 0 : MIN_REQUIRED_LANDMARK_VISIBILITY;
+    return point && world &&
+      point.x >= 0 && point.x <= 1 && point.y >= 0 && point.y <= 1 &&
+      Number.isFinite(point.z) && point.visibility >= minimum && point.visibility <= 1 &&
+      Number.isFinite(world.x) && Number.isFinite(world.y) && Number.isFinite(world.z);
+  });
 }
 
-function hasTrackingLandmarks(landmarks: NormalizedLandmark[], worldLandmarks: Landmark[]): boolean {
-  return trackingIndices.every(
-    (index) => isFiniteImageLandmark(landmarks[index]) && isFiniteWorldLandmark(worldLandmarks[index])
-  );
-}
-
-function isFiniteImageLandmark(landmark: NormalizedLandmark | undefined): landmark is NormalizedLandmark {
-  return Boolean(landmark && Number.isFinite(landmark.x) && Number.isFinite(landmark.y));
-}
-
-function isFiniteWorldLandmark(landmark: Landmark | undefined): landmark is Landmark {
-  return Boolean(
-    landmark && Number.isFinite(landmark.x) && Number.isFinite(landmark.y) && Number.isFinite(landmark.z)
-  );
+/** Display-only symmetric grip. Never feed this copy into analysis or replay. */
+export function singleWristPreview(frame: AnalysisFrame): AnalysisFrame | null {
+  if (frame.assessmentStatus !== "unassessed" || frame.confidence !== 0 ||
+      !(frame.metrics.visibility >= MIN_TRACKING_VISIBILITY && frame.metrics.cameraQuality >= MIN_FRAME_CONFIDENCE)) {
+    return null;
+  }
+  const left = frame.landmarks[POSE.leftWrist];
+  const right = frame.landmarks[POSE.rightWrist];
+  const leftClear = left.visibility >= MIN_WRIST_VISIBILITY;
+  if (leftClear === (right.visibility >= MIN_WRIST_VISIBILITY)) return null;
+  const landmarks = frame.landmarks.slice();
+  landmarks[leftClear ? POSE.rightWrist : POSE.leftWrist] = leftClear ? left : right;
+  return { ...frame, landmarks };
 }
 
 function isFiniteBasicMetrics(metrics: BasicMetrics): boolean {
-  return Object.values(metrics).every(Number.isFinite) && metrics.shoulderWidth > 0 && metrics.torsoLength > 0;
+  // jointAngle returns zero for a collapsed segment. Averaging it with the
+  // other side would turn a failed measurement into a deep hinge.
+  return Object.values(metrics).every(Number.isFinite) &&
+    metrics.shoulderWidth > 0 && metrics.torsoLength > 0 &&
+    metrics.leftHipAngle > 0 && metrics.rightHipAngle > 0 &&
+    metrics.leftKneeAngle > 0 && metrics.rightKneeAngle > 0;
 }
 
 function createNoAssessmentFrame(
@@ -371,7 +401,7 @@ function createNoAssessmentFrame(
     phase: "waiting",
     repCount,
     score: 0,
-    confidence: clamp(metrics.visibility * 0.58 + metrics.cameraQuality * 0.42, 0, 1),
+    confidence: 0,
     metrics,
     feedback: [],
     jointRisks: [],
@@ -381,22 +411,17 @@ function createNoAssessmentFrame(
   };
 }
 
-function hasRecentMotion(history: MetricSample[], current: MetricSample, hipVelocity: number): boolean {
-  if (Math.abs(hipVelocity) >= 8) {
-    return true;
+function hasRecentMotion(history: MetricSample[], current: MetricSample): boolean {
+  let low = current.hipFlexionDelta;
+  let high = low;
+  for (let i = history.length - 1; i >= 0; i--) {
+    const previous = history[i];
+    if (current.timestamp - previous.timestamp > RECENT_MOTION_WINDOW_MS) break;
+    low = Math.min(low, previous.hipFlexionDelta);
+    high = Math.max(high, previous.hipFlexionDelta);
+    if (high - low >= MIN_RECENT_MOTION_DEGREES) return true;
   }
-
-  const recentDeltas = [
-    ...history
-      .filter((sample) => current.timestamp - sample.timestamp <= RECENT_MOTION_WINDOW_MS)
-      .map((sample) => sample.hipFlexionDelta),
-    current.hipFlexionDelta
-  ];
-  if (recentDeltas.length < 2) {
-    return false;
-  }
-
-  return Math.max(...recentDeltas) - Math.min(...recentDeltas) >= MIN_RECENT_MOTION_DEGREES;
+  return false;
 }
 
 function calculateMotionSmoothness(
@@ -472,7 +497,7 @@ function classifyPhase(
   return "waiting";
 }
 
-function measureBasic(landmarks: NormalizedLandmark[], worldLandmarks: Landmark[]): BasicMetrics {
+function measureBasic(landmarks: NormalizedLandmark[], worldLandmarks: Landmark[], aspect: number): BasicMetrics {
   const leftHipAngle = jointAngle(
     asVec3(worldLandmarks[POSE.leftShoulder]),
     asVec3(worldLandmarks[POSE.leftHip]),
@@ -498,26 +523,33 @@ function measureBasic(landmarks: NormalizedLandmark[], worldLandmarks: Landmark[
   const hipMid2 = midpoint2(asVec2(landmarks[POSE.leftHip]), asVec2(landmarks[POSE.rightHip]));
   const shoulderMid3 = midpoint3(asVec3(worldLandmarks[POSE.leftShoulder]), asVec3(worldLandmarks[POSE.rightShoulder]));
   const hipMid3 = midpoint3(asVec3(worldLandmarks[POSE.leftHip]), asVec3(worldLandmarks[POSE.rightHip]));
+  // MediaPipe normalizes the two image axes independently. Convert horizontal
+  // displacements to image-height units before measuring a direction.
+  const torso = sub2(shoulderMid2, hipMid2);
+  torso.x *= aspect;
 
   return {
+    leftHipAngle,
+    rightHipAngle,
+    leftKneeAngle,
+    rightKneeAngle,
     hipAngle: mean([leftHipAngle, rightHipAngle]),
     kneeAngle: mean([leftKneeAngle, rightKneeAngle]),
-    torsoLean: directionAngleFromScreenVertical(sub2(shoulderMid2, hipMid2)),
+    torsoLean: length2(torso) < 1e-6 ? Number.NaN : directionAngleFromScreenVertical(torso),
     shoulderWidth: distance3(asVec3(worldLandmarks[POSE.leftShoulder]), asVec3(worldLandmarks[POSE.rightShoulder])),
     torsoLength: distance3(shoulderMid3, hipMid3),
-    visibility: visibilityOf([...landmarks], calibrationIndices)
+    visibility: visibilityOf(landmarks, calibrationIndices)
   };
 }
 
 function measureSwing(
-  landmarks: NormalizedLandmark[],
-  worldLandmarks: Landmark[],
+  { landmarks, worldLandmarks, timestamp: now }: PoseFrame,
+  basic: BasicMetrics,
   profile: CalibrationProfile,
   settings: CoachSettings,
   history: MetricSample[],
-  now: number
+  aspect: number
 ): SwingMetrics {
-  const basic = measureBasic(landmarks, worldLandmarks);
   const hipMid2 = midpoint2(asVec2(landmarks[POSE.leftHip]), asVec2(landmarks[POSE.rightHip]));
   const shoulderMid2 = midpoint2(asVec2(landmarks[POSE.leftShoulder]), asVec2(landmarks[POSE.rightShoulder]));
   const ankleMid2 = midpoint2(asVec2(landmarks[POSE.leftAnkle]), asVec2(landmarks[POSE.rightAnkle]));
@@ -525,21 +557,23 @@ function measureSwing(
   const wristWorld = getWristWorld(worldLandmarks);
   const shoulderMid3 = midpoint3(asVec3(worldLandmarks[POSE.leftShoulder]), asVec3(worldLandmarks[POSE.rightShoulder]));
   const hipMid3 = midpoint3(asVec3(worldLandmarks[POSE.leftHip]), asVec3(worldLandmarks[POSE.rightHip]));
-  const bodyHeight = Math.max(0.15, Math.abs(ankleMid2.y - Math.min(landmarks[POSE.leftEar].y, landmarks[POSE.rightEar].y)));
-  const screenShoulderWidth = Math.abs(landmarks[POSE.leftShoulder].x - landmarks[POSE.rightShoulder].x);
+  const bodyHeight = ankleMid2.y - Math.min(landmarks[POSE.leftEar].y, landmarks[POSE.rightEar].y);
+  const screenShoulderWidth = Math.abs(landmarks[POSE.leftShoulder].x - landmarks[POSE.rightShoulder].x) * aspect;
   const shoulderWidthRatio = screenShoulderWidth / bodyHeight;
   const cameraAngleQuality = settings.sideView ? 1 - clamp((shoulderWidthRatio - 0.2) / 0.28, 0, 1) : 1;
   const framingQuality = clamp((bodyHeight - 0.34) / 0.22, 0, 1);
-  const cameraQuality = clamp(cameraAngleQuality * 0.72 + framingQuality * 0.28, 0, 1);
+  // Good alignment alone cannot rescue a vanishing or inverted body span.
+  const cameraQuality = framingQuality > 0 ? clamp(cameraAngleQuality * 0.72 + framingQuality * 0.28, 0, 1) : 0;
   const wristHeight = clamp((hipMid2.y - wristMid2.y) / bodyHeight, -0.35, 1);
   const shoulderLift = clamp((shoulderMid2.y - wristMid2.y) / bodyHeight, 0, 0.35);
-  const hipFlexionDelta = clamp(profile.uprightHipAngle - basic.hipAngle, 0, 95);
-  const kneeFlexionDelta = clamp(profile.uprightKneeAngle - basic.kneeAngle, 0, 95);
+  const hipFlexionDelta = Math.max(0, profile.uprightHipAngle - basic.hipAngle);
+  const kneeFlexionDelta = Math.max(0, profile.uprightKneeAngle - basic.kneeAngle);
   const hingeRatio = hipFlexionDelta / Math.max(6, kneeFlexionDelta);
   const headMid = midpoint3(asVec3(worldLandmarks[POSE.leftEar]), asVec3(worldLandmarks[POSE.rightEar]));
   const torsoVector = sub3(shoulderMid3, hipMid3);
   const headVector = sub3(headMid, shoulderMid3);
-  const neckDeviation = angleBetween(torsoVector, headVector);
+  const neckDeviation = length3(torsoVector) * length3(headVector) < 1e-6
+    ? Number.NaN : angleBetween(torsoVector, headVector);
   const topOverlean = Math.max(0, basic.torsoLean - Math.max(10, profile.uprightTorsoLean + 7));
   const spineStack = clamp(1 - (neckDeviation + topOverlean) / 50, 0, 1);
   const recentDepths = [
@@ -581,51 +615,61 @@ function getWristWorld(worldLandmarks: Landmark[]) {
 
 function buildFeedback(
   metrics: SwingMetrics,
-  settings: CoachSettings,
+  basic: BasicMetrics,
+  landmarks: NormalizedLandmark[],
+  profile: CalibrationProfile,
   phase: SwingPhase,
   thresholds: { hingeRatio: number }
 ): FeedbackSignal[] {
   const feedback: FeedbackSignal[] = [];
   const add = (signal: FeedbackSignal) => feedback.push(signal);
 
-  if (metrics.cameraQuality < 0.62) {
-    add({
+  if (metrics.cameraQuality < MIN_FRAME_CONFIDENCE) {
+    return [{
       id: "camera",
       label: "Use a cleaner side view",
       detail: "A side-on camera angle makes shoulder, hip, knee, and wrist landmarks more reliable.",
-      severity: metrics.cameraQuality < 0.42 ? "fix" : "watch",
+      severity: "watch",
       score: metrics.cameraQuality,
       joint: "camera"
-    });
+    }];
   }
 
-  if (phase === "backswing" && metrics.hingeRatio < thresholds.hingeRatio) {
+  // A single outlier on the far side should not drive a bilateral cue.
+  const sideRatio = (hip: number, knee: number) =>
+    Math.max(0, profile.uprightHipAngle - hip) / Math.max(6, profile.uprightKneeAngle - knee);
+  if (phase === "backswing" && metrics.hingeRatio < thresholds.hingeRatio &&
+      sideRatio(basic.leftHipAngle, basic.leftKneeAngle) < thresholds.hingeRatio &&
+      sideRatio(basic.rightHipAngle, basic.rightKneeAngle) < thresholds.hingeRatio) {
     add({
       id: "hinge-ratio",
       label: "Hinge more than you squat",
-      detail: "Push the hips back and keep knee bend secondary so the posterior chain drives the swing.",
+      detail: "The knees appear to bend more relative to the hips than expected for this swing style. Check the hinge from the side.",
       severity: metrics.hingeRatio < 1.05 ? "fix" : "watch",
       score: clamp(metrics.hingeRatio / thresholds.hingeRatio, 0, 1),
       joint: "knees"
     });
   }
 
-  if ((phase === "float" || phase === "lockout") && metrics.shoulderLift > 0.055) {
+  const atFinish = phase === "float" || phase === "lockout";
+  if (atFinish && metrics.shoulderLift > 0.055 &&
+      landmarks[POSE.leftWrist].y < landmarks[POSE.leftShoulder].y &&
+      landmarks[POSE.rightWrist].y < landmarks[POSE.rightShoulder].y) {
     add({
       id: "arm-lift",
-      label: "Let your hands float",
-      detail: "Hands are rising above shoulder level; reduce shoulder pull and let hip drive set their height.",
-      severity: metrics.shoulderLift > 0.1 || settings.bellKg > 24 ? "fix" : "watch",
+      label: "Check hand height",
+      detail: "Both wrists appear above the shoulders. Aim for shoulder height in this swing style.",
+      severity: metrics.shoulderLift > 0.1 ? "fix" : "watch",
       score: clamp(1 - metrics.shoulderLift / 0.18, 0, 1),
       joint: "shoulders"
     });
   }
 
-  if ((phase === "float" || phase === "lockout") && metrics.spineStack < 0.68) {
+  if (atFinish && metrics.spineStack < 0.68) {
     add({
       id: "spine-stack",
-      label: "Stack ribs over hips",
-      detail: "Avoid craning the neck or leaning back as your hands reach the top.",
+      label: "Check your finish from the side",
+      detail: "The estimated head or torso angle differs from a tall finish. Review the side view before adjusting.",
       severity: metrics.spineStack < 0.45 ? "fix" : "watch",
       score: metrics.spineStack,
       joint: "spine"

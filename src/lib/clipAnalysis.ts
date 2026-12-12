@@ -1,9 +1,12 @@
+import { RepSequence } from "./repReview";
+import { MIN_FRAME_CONFIDENCE } from "./swingAnalyzer";
+
 export const CLIP_SUMMARY_THRESHOLDS = Object.freeze({
   minimumAnalyzedFrames: 8,
   minimumCompletedReps: 3,
   minimumSupportedFrames: 12,
   minimumSupportedFrameRatio: 0.2,
-  minimumFrameConfidence: 0.62,
+  minimumFrameConfidence: MIN_FRAME_CONFIDENCE,
   maximumSignals: 3
 });
 
@@ -26,6 +29,9 @@ export type ClipFrameFeedback = {
  */
 export type ClipAnalysisFrame = {
   assessmentStatus: ClipAnalysisStatus;
+  attemptStart?: number | null;
+  /** Original media time in milliseconds, when available for replay. */
+  sourceTimestamp?: number;
   phase?: "waiting" | "backswing" | "drive" | "float" | "lockout";
   repCount: number;
   confidence: number;
@@ -36,6 +42,7 @@ export type ClipSummarySignal = {
   label: string;
   detail: string;
   status: ClipSummarySignalStatus;
+  evidence?: { rep: number; sourceTimestamp: number }[];
 };
 
 export type ClipAnalysisSummary = {
@@ -58,8 +65,7 @@ type CueObservation = {
   severityRank: number;
   representativeScore: number;
   confidenceTotal: number;
-  occurrences: number;
-  reps: Set<number>;
+  reps: Map<number, ClipAnalysisFrame>;
 };
 
 const UNASSESSED_REASONS = Object.freeze({
@@ -84,14 +90,15 @@ export function buildClipAnalysisSummary(
     ? Math.max(frames.length, Math.floor(totalProcessedFrames))
     : frames.length;
   const repCount = frames.reduce((maximum, frame) => Math.max(maximum, normalizeRepCount(frame.repCount)), 0);
-  const supported = frames.filter(isSupportedFrame);
+  const { supported, complete } = supportedAttempts(frames, repCount);
+
   const supportedFrames = supported.length;
   const supportedFrameRatio = analyzedFrames > 0 ? supportedFrames / analyzedFrames : 0;
   const averageConfidence = mean(supported.map((frame) => normalizeConfidence(frame.confidence)));
 
   const reason = getUnassessedReason({
     analyzedFrames,
-    repCount,
+    repCount: complete,
     supportedFrames,
     supportedFrameRatio
   });
@@ -132,11 +139,23 @@ export function buildClipAnalysisSummary(
     };
   }
 
-  const signals = recurring.map<ClipSummarySignal>((observation) => ({
-    label: observation.label,
-    detail: observation.detail,
-    status: "watch"
-  }));
+  const signals = recurring.map<ClipSummarySignal>((observation) => {
+    // Only link to the actual frame carrying this cue. Untimed legacy inputs
+    // can still produce summaries but cannot produce a video link.
+    const evidence = Array.from(observation.reps).flatMap(([rep, frame]) => {
+      const { sourceTimestamp, attemptStart } = frame;
+      return attemptStart != null && sourceTimestamp != null && Number.isFinite(sourceTimestamp) &&
+        sourceTimestamp >= Math.max(0, attemptStart)
+        ? [{ rep, sourceTimestamp }]
+        : [];
+    });
+    return {
+      label: observation.label,
+      detail: observation.detail,
+      status: "watch",
+      ...(evidence.length >= requiredRepOccurrences ? { evidence } : {})
+    };
+  });
   const primary = recurring[0];
 
   return {
@@ -181,12 +200,40 @@ function getUnassessedReason({
   return null;
 }
 
-function isSupportedFrame(frame: ClipAnalysisFrame): boolean {
-  return (
+function supportedAttempts(frames: readonly ClipAnalysisFrame[], repCount: number) {
+  if (frames.some((frame) => frame.sourceTimestamp !== undefined)) {
+    const sequence = new RepSequence<ClipAnalysisFrame>();
+    const completed = new Map<number, ClipAnalysisFrame[]>();
+    for (const frame of frames) {
+      if (frame.sourceTimestamp === undefined) continue;
+      const rep = sequence.push(frame, frame.sourceTimestamp, () => frame);
+      if (rep) completed.set(rep.number, rep.samples);
+    }
+    return { supported: [...completed.values()].flat(), complete: completed.size };
+  }
+
+  // Legacy summaries can contain previously aggregated observations with no
+  // timeline. Only use their analyzer counters when the entire input is untimed.
+  const eligible = frames.filter((frame) =>
     frame.assessmentStatus === "assessed" &&
+    frame.phase !== "waiting" &&
     Number.isFinite(frame.confidence) &&
     frame.confidence >= CLIP_SUMMARY_THRESHOLDS.minimumFrameConfidence
   );
+  if (!frames.some((frame) => frame.attemptStart !== undefined)) return { supported: eligible, complete: repCount };
+
+  const completed = new Map<number, number>();
+  for (const frame of eligible) {
+    if (
+      (frame.phase === "float" || frame.phase === "lockout") &&
+      frame.repCount > 0 && frame.attemptStart != null &&
+      frame.attemptStart >= 0 && Number.isFinite(frame.attemptStart)
+    ) completed.set(frame.attemptStart, frame.repCount);
+  }
+  return {
+    supported: eligible.filter((frame) => frame.attemptStart != null && completed.get(frame.attemptStart) === getObservationRep(frame)),
+    complete: new Set(completed.values()).size
+  };
 }
 
 function collectCueObservations(
@@ -220,15 +267,16 @@ function collectCueObservations(
           severityRank,
           representativeScore,
           confidenceTotal: normalizeConfidence(frame.confidence),
-          occurrences: 1,
-          reps: new Set([rep])
+          reps: new Map([[rep, frame]])
         });
         continue;
       }
 
-      existing.reps.add(rep);
-      existing.occurrences += 1;
-      existing.confidenceTotal += normalizeConfidence(frame.confidence);
+      const example = existing.reps.get(rep);
+      if (!example || frame.confidence > example.confidence) {
+        existing.confidenceTotal += normalizeConfidence(frame.confidence) - normalizeConfidence(example?.confidence ?? 0);
+        existing.reps.set(rep, frame);
+      }
 
       if (
         severityRank > existing.severityRank ||
@@ -261,8 +309,7 @@ function compareCueObservations(left: CueObservation, right: CueObservation): nu
   return (
     right.severityRank - left.severityRank ||
     right.reps.size - left.reps.size ||
-    right.occurrences - left.occurrences ||
-    right.confidenceTotal / right.occurrences - left.confidenceTotal / left.occurrences ||
+    right.confidenceTotal - left.confidenceTotal ||
     left.key.localeCompare(right.key)
   );
 }

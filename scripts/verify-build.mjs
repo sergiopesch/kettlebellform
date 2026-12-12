@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { readdir, readFile, stat } from "node:fs/promises";
-import { join, relative, resolve } from "node:path";
+import { basename, join, relative, resolve } from "node:path";
 
 const DIST_ROOT = resolve("dist");
 const KIB = 1024;
@@ -59,6 +59,34 @@ const details = await Promise.all(
   files.map(async (file) => ({ file, size: (await stat(file)).size }))
 );
 const totalOutput = details.reduce((total, file) => total + file.size, 0);
+
+// Require one hashed copy of each model and teaching guide, byte-for-byte.
+async function verifyAsset(name, extension, budget) {
+  const filename = name + "." + extension;
+  const matches = details.filter(({ file }) =>
+    basename(file).startsWith(name + "-") && file.endsWith("." + extension)
+  );
+  if (matches.length !== 1) fail(`Expected one production copy of ${filename}.`);
+  const source = await readFile(join("src/assets", filename));
+  if (!(await readFile(matches[0].file)).equals(source)) fail(`Incomplete production asset ${filename}.`);
+  if (budget && source.length > budget) fail(`${filename} exceeds ${formatBytes(budget)}.`);
+  return source;
+}
+
+await verifyAsset("athlete", "glb", 750 * KIB);
+await verifyAsset("atlas", "bin", 5 * MIB);
+
+// Chromium writes extended WebP with 24-bit little-endian dimensions minus one.
+for (const plate of ["hinge-chart", "swing-atlas"]) {
+  const source = await verifyAsset(plate, "webp");
+  if (
+    source.toString("ascii", 8, 16) !== "WEBPVP8X" ||
+    source.readUIntLE(24, 3) + 1 !== 3840 ||
+    source.readUIntLE(27, 3) + 1 !== 2160
+  ) {
+    fail(`Expected the native 4K guide ${plate}.webp.`);
+  }
+}
 
 const modelHash = createHash("sha256")
   .update(await readFile(join(DIST_ROOT, "models/pose_landmarker_full-float16-v1.task")))

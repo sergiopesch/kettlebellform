@@ -137,6 +137,8 @@ test("voice profiles and disclosure remain usable at desktop and mobile widths",
 
   await expect(page).toHaveTitle(/KB FORM/i);
   await expect(page.getByRole("heading", { name: "Set up your camera" })).toBeVisible();
+  const startCamera = page.getByRole("button", { name: "Start camera" });
+  await expect(startCamera).toBeInViewport({ ratio: 0.99 });
   const maleProfile = page.getByRole("button", { name: maleProfileName });
   const femaleProfile = page.getByRole("button", { name: femaleProfileName });
   await expect(maleProfile).toHaveAttribute("aria-pressed", "false");
@@ -212,6 +214,12 @@ test("voice profiles and disclosure remain usable at desktop and mobile widths",
   await page.reload();
 
   await expect(page.getByRole("heading", { name: "Set up your camera" })).toBeVisible();
+  await expect(startCamera).toBeInViewport({ ratio: 0.99 });
+  await expect(page.getByRole("button", { name: "Preview coaching" })).toBeInViewport({ ratio: 0.99 });
+  await page.getByRole("button", { name: "Adjust session setup" }).click();
+  await expect(page.getByRole("complementary", { name: "Camera and coaching settings" })).toBeFocused();
+  await expect(page.locator(".voice-coach-panel")).toBeInViewport({ ratio: 0.99 });
+  await expect(startCamera).toBeInViewport({ ratio: 0.99 });
   await expect(page.getByRole("button", { name: maleProfileName })).toBeVisible();
   await expect(page.getByRole("button", { name: femaleProfileName })).toBeVisible();
   await expect(

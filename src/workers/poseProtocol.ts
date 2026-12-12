@@ -4,6 +4,7 @@ export type PoseWorkerChannel = "live" | "clip";
 
 export type PoseWorkerInitializeRequest = {
   type: "initialize";
+  preferCpu?: boolean;
 };
 
 export type PoseWorkerFrameRequest = {

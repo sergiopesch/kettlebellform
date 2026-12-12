@@ -1,0 +1,213 @@
+.lab-view:fullscreen {
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  border: 0;
+  border-radius: 0;
+}
+.lab-view:fullscreen .lab-stage {
+  flex: 1;
+  min-height: min(320px, 75vh);
+}
+.lab-view:fullscreen .lab-player {
+  flex: none;
+  align-self: center;
+  width: min(100%, 1100px);
+}
+.scene-wrap:fullscreen {
+  height: 100%;
+  width: 100%;
+}
+.pose-scene {
+  position: relative;
+  height: 100%;
+  overflow: hidden;
+  isolation: isolate;
+  container-type: inline-size;
+}
+.pose-scene canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: grab;
+  touch-action: none;
+}
+.pose-scene canvas:active {
+  cursor: grabbing;
+}
+.scene-footer {
+  position: absolute;
+  inset: auto 14px 14px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  pointer-events: none;
+}
+.scene-footer button {
+  pointer-events: auto;
+}
+.pose-scene .scene-export {
+  flex-shrink: 0;
+  min-height: 42px;
+  gap: 7px;
+  padding-inline: 12px;
+  font-size: 12px;
+  color: var(--accent);
+  background: #090b0de0;
+  border: 1px solid #ffffff30;
+  border-radius: 10px;
+}
+.pose-scene .scene-export:hover:not(:disabled) {
+  background: #192119;
+  border-color: var(--accent);
+}
+.scene-export-error {
+  position: absolute;
+  bottom: 62px;
+  right: 14px;
+  max-width: min(310px, calc(100% - 28px));
+  padding: 10px 12px;
+  border: 1px solid #ff919961;
+  border-radius: 8px;
+  color: #ffd8dc;
+  background: #36171b;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .scene-export[aria-busy="true"] svg {
+    animation: scene-export-spin 1s linear infinite;
+  }
+  @keyframes scene-export-spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+}
+.scene-views,
+.scene-zoom {
+  display: flex;
+  padding: 3px;
+  background: #090b0de0;
+  border: 1px solid #ffffff1f;
+  border-radius: 10px;
+}
+.scene-views {
+  margin-right: auto;
+}
+.scene-zoom {
+  position: absolute;
+  right: 14px;
+  top: 50%;
+  transform: translateY(-50%);
+  flex-direction: column;
+}
+.pose-scene .scene-views button,
+.pose-scene .scene-zoom button {
+  border: 0;
+  background: transparent;
+  color: #c7cdd0;
+  border-radius: 7px;
+  font-weight: 600;
+  font-size: 12px;
+  padding: 0 12px;
+  min-height: 34px;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+}
+.pose-scene .scene-zoom button {
+  padding: 0;
+  width: 34px;
+}
+.pose-scene button svg {
+  width: 16px;
+  height: 16px;
+}
+.pose-scene button:hover:not(:disabled) {
+  background: #ffffff1c;
+}
+.pose-scene button[aria-pressed="true"] {
+  color: var(--accent);
+  background: #ffffff18;
+}
+.pose-scene button:disabled {
+  opacity: 0.4;
+}
+.orbit-hint {
+  font-size: 12px;
+  color: #c9ced0;
+}
+.scene-loading {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-size: 13px;
+  color: var(--muted);
+}
+@container (max-width:550px) {
+  .orbit-hint {
+    display: none;
+  }
+  .scene-footer {
+    inset: auto 6px 5px;
+    gap: 5px;
+  }
+  .pose-scene .scene-export {
+    padding-inline: 8px;
+    gap: 5px;
+  }
+  .scene-zoom {
+    right: 5px;
+  }
+  .pose-scene canvas {
+    height: calc(100% - 48px);
+  }
+  .pose-scene .scene-views button {
+    padding: 0 clamp(4px, 2.5cqw, 10px);
+  }
+}
+@container (max-width:285px) {
+  .scene-export-type {
+    display: none;
+  }
+  .pose-scene .scene-views button {
+    padding-inline: 5px;
+  }
+}
+
+.lab .pose-scene .structure-label {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: 65px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: max-content;
+  max-width: 91%;
+  min-height: 34px;
+  font-size: 0.8rem;
+  color: var(--accent);
+  background: #101410ed;
+  border: 1px solid #c1fa5566;
+  border-radius: 20px;
+  padding: 4px 5px 4px 12px;
+}
+.lab .pose-scene .structure-label button {
+  font-size: 12px;
+  min-height: 32px;
+  padding: 4px 10px;
+  border-radius: 16px;
+}
+.lab .pose-scene .structure-label button:last-child {
+  font-size: 17px;
+}
+@container (max-width:550px) {
+  .lab .pose-scene .structure-label {
+    bottom: 50px;
+    font-size: 0.72rem;
+  }
+}

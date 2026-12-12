@@ -33,7 +33,29 @@ function postMessage(message: PoseWorkerReadyMessage | PoseWorkerResultMessage |
   workerScope.postMessage(message);
 }
 
-async function createEngine(): Promise<EngineDetails> {
+// A software WebGL context can initialize successfully but take longer than
+// the whole frame deadline to run inference. Inspect only the local renderer,
+// never log it or include it in worker messages. Keep GPU-first on unknowns.
+function softwareRenderer(): boolean {
+  if (typeof OffscreenCanvas === "undefined") return false;
+  try {
+    const gl = new OffscreenCanvas(1, 1).getContext("webgl2");
+    if (!gl) return true;
+    try {
+      const info = gl.getExtension("WEBGL_debug_renderer_info");
+      if (!info) return false;
+      return /swiftshader|llvmpipe|softpipe|software rasterizer|microsoft basic render driver/i.test(
+        gl.getParameter(info.UNMASKED_RENDERER_WEBGL)
+      );
+    } finally {
+      gl.getExtension("WEBGL_lose_context")?.loseContext();
+    }
+  } catch {
+    return false;
+  }
+}
+
+async function createEngine(preferCpu: boolean): Promise<EngineDetails> {
   const create = async (delegate: "GPU" | "CPU") => {
     const vision = await FilesetResolver.forVisionTasks(WASM_BASE);
     // MediaPipe clears ModuleFactory after initialization. A failed GPU setup
@@ -57,6 +79,11 @@ async function createEngine(): Promise<EngineDetails> {
     });
   };
 
+  if (preferCpu || softwareRenderer()) {
+    landmarker = await create("CPU");
+    return { delegate: "CPU", version: TASKS_VERSION };
+  }
+
   let delegate: "GPU" | "CPU" = "GPU";
   try {
     landmarker = await create("GPU");
@@ -76,13 +103,13 @@ async function createEngine(): Promise<EngineDetails> {
   return { delegate, version: TASKS_VERSION };
 }
 
-async function initialize(): Promise<EngineDetails> {
+async function initialize(preferCpu = false): Promise<EngineDetails> {
   if (landmarker && engineDetails) {
     return engineDetails;
   }
 
   if (!initialization) {
-    initialization = createEngine()
+    initialization = createEngine(preferCpu)
       .then((details) => {
         engineDetails = details;
         return details;
@@ -146,7 +173,7 @@ workerScope.onmessage = async (event: MessageEvent<PoseWorkerRequest>) => {
 
   if (message.type === "initialize") {
     try {
-      const details = await initialize();
+      const details = await initialize(message.preferCpu);
       postMessage({ type: "ready", ...details });
     } catch (error) {
       postMessage({

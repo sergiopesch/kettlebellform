@@ -1,0 +1,551 @@
+import * as T from "three";
+import { createAtlas, loadAtlas, type AtlasSelection } from "./atlas";
+import { renderPosePng } from "./poseExport";
+import athleteUrl from "../assets/athlete.glb?url";
+import type { AnatomyLayerState } from "../types";
+import type { MotionSample, Rep } from "./repReview";
+import { facing, solveRig, type BindPose, type Rig } from "./athleteRig";
+
+type Joint = keyof BindPose;
+const lime = 0xc1fa55;
+const ice = 0x8ac7ff;
+
+export type SceneFrame = {
+  mode?: "muscles" | "skeleton" | "athlete";
+  playing?: boolean;
+  selection?: AtlasSelection | null;
+  sample?: MotionSample;
+  pose: MotionSample["pose"];
+  layers: AnatomyLayerState;
+  rep?: Rep;
+  compare?: MotionSample | null;
+  example?: boolean;
+  attempt?: number | null;
+  region?: "Hinge" | "Core" | "Shoulders";
+};
+
+export async function loadAthlete(withAtlas = false) {
+  const { GLTFLoader } = await import("three/examples/jsm/loaders/GLTFLoader.js");
+  const [gltf, atlas] = await Promise.all([
+    new GLTFLoader().loadAsync(athleteUrl),
+    withAtlas ? loadAtlas() : null
+  ]);
+  const source = gltf.scene.getObjectByName("Athlete") as T.SkinnedMesh;
+  const joints = source.skeleton.bones.map((b) => b.name as Joint);
+  const bind = Object.fromEntries(source.skeleton.bones.map((b) => [b.name, b.position.clone()])) as BindPose;
+  const basis = new Map<Joint, T.Quaternion>();
+  for (const bone of source.skeleton.bones) {
+    if (bone.userData.basis) {
+      const matrix = new T.Matrix4().setFromMatrix3(new T.Matrix3().fromArray(bone.userData.basis));
+      basis.set(bone.name as Joint, new T.Quaternion().setFromRotationMatrix(matrix));
+    }
+  }
+  return { source, bind, joints, basis, atlas };
+}
+
+type Model = Awaited<ReturnType<typeof loadAthlete>>;
+
+function uniformMaterial() {
+  const material = new T.MeshStandardMaterial({ color: 0x87949d, metalness: 0.16, roughness: 0.46 });
+  const regions = { value: 0 };
+  // Pattern in bind space, so the fabric and region guides deform with the skin.
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.regions = regions;
+    shader.vertexShader =
+      "varying vec3 rest;\n" +
+      shader.vertexShader.replace("#include <begin_vertex>", "#include <begin_vertex>\nrest = position;");
+    shader.fragmentShader =
+      "varying vec3 rest;\nuniform int regions;\n" +
+      shader.fragmentShader.replace(
+        "#include <color_fragment>",
+        `#include <color_fragment>
+      vec3 p = vec3(abs(rest.x), rest.yz);
+      float hem = 0.693 + 0.18 * p.x;
+      float waist = 1.078 - 0.10 * p.z;
+      if (p.y > hem && p.y < waist && p.x < 0.31) {
+        diffuseColor.rgb = vec3(0.016,0.022,0.028);
+        if (p.y > waist - 0.045 || p.y < hem + 0.029) diffuseColor.rgb *= 0.42;
+        if (abs(p.y - hem - 0.024) < 0.004 || (p.x > 0.18 && abs(p.z - 0.026) < 0.0035))
+          diffuseColor.rgb = vec3(0.49,0.92,0.08);
+      }
+      if (p.x > 0.35) {
+        float cuff = distance(p,vec3(0.51,1.115,0.223));
+        if (cuff > 0.039 && cuff < 0.089 && p.y > 1.12 && p.z < 0.235) {
+          diffuseColor.rgb = cuff < 0.044 ? vec3(0.49,0.92,0.08) : vec3(0.018,0.023,0.025);
+        }
+      }
+      // Soft anatomical landmarks in the model's rest pose. These are
+      // static teaching regions, never driven by confidence or effort.
+      float primary = 0.0;
+      float secondary = 0.0;
+      if (regions == 1 && p.x < 0.28) {
+        vec3 glute = (p - vec3(0.111,0.932,-0.066))/vec3(0.12,0.141,0.096);
+        vec3 ham = (p - vec3(0.131,0.746,-0.042))/vec3(0.098,0.211,0.077);
+        vec3 quad = (p - vec3(0.14,0.739,0.093))/vec3(0.11,0.205,0.091);
+        primary = 1.0-smoothstep(0.79,1.1,min(length(glute),length(ham)));
+        secondary = 1.0-smoothstep(0.78,1.1,length(quad));
+      } else if (regions == 2) {
+        vec3 core = (p - vec3(0.06,1.18,0.092))/vec3(0.115,0.167,0.107);
+        vec3 back = (p - vec3(0.04,1.23,-0.065))/vec3(0.082,0.235,0.064);
+        primary = 1.0-smoothstep(0.78,1.08,length(core));
+        secondary = 1.0-smoothstep(0.78,1.09,length(back));
+      } else if (regions == 3) {
+        vec3 deltoid = (p - vec3(0.226,1.436,0.022))/vec3(0.076,0.086,0.096);
+        vec3 lat = (p - vec3(0.113,1.323,-0.055))/vec3(0.092,0.159,0.065);
+        primary = 1.0-smoothstep(0.75,1.14,length(deltoid));
+        secondary = 1.0-smoothstep(0.78,1.1,length(lat));
+      }
+      diffuseColor.rgb = mix(diffuseColor.rgb,vec3(0.48,0.89,0.07),primary*0.92);
+      diffuseColor.rgb = mix(diffuseColor.rgb,vec3(0.09,0.45,0.92),secondary*0.92);
+      `
+      );
+  };
+  return { material, regions };
+}
+
+export function kettlebell() {
+  const bell = new T.Group();
+  const iron = new T.MeshStandardMaterial({ color: 0x30363b, roughness: 0.43, metalness: 0.36 });
+  const alloy = new T.MeshStandardMaterial({ color: 0x656e76, roughness: 0.32, metalness: 0.5 });
+  const stripe = new T.MeshStandardMaterial({ color: lime, roughness: 0.52, emissive: 0x1f3001 });
+  // A subtly mottled powder coat. Keep the grain in the bell's own space.
+  iron.onBeforeCompile = (shader) => {
+    shader.vertexShader =
+      "varying vec3 ironPoint;\n" +
+      shader.vertexShader.replace(
+        "#include <begin_vertex>",
+        "#include <begin_vertex>\n ironPoint = position;"
+      );
+    shader.fragmentShader =
+      "varying vec3 ironPoint;\n" +
+      shader.fragmentShader.replace(
+        "#include <roughnessmap_fragment>",
+        `#include <roughnessmap_fragment>
+        float powder = fract(sin(dot(floor(ironPoint*900.0),vec3(31.07,72.6,19.45)))*4242.59);
+        roughnessFactor += .085 * (powder - .5);
+        diffuseColor.rgb *= .83 + .34*powder;`
+      );
+  };
+  const weight = new T.Mesh(new T.SphereGeometry(0.115, 96, 64), iron);
+  weight.position.y = -0.203;
+  weight.scale.y = 0.94;
+  const path = new T.CatmullRomCurve3(
+    [
+      [-0.067, -0.13],
+      [-0.115, -0.055],
+      [-0.112, -0.013],
+      [-0.083, 0],
+      [0, 0],
+      [0.083, 0],
+      [0.112, -0.013],
+      [0.115, -0.055],
+      [0.067, -0.13]
+    ].map(([x, y]) => new T.Vector3(x, y, 0))
+  );
+  bell.add(weight, new T.Mesh(new T.TubeGeometry(path, 56, 0.017, 16), alloy));
+  for (const sign of [-1, 1]) {
+    const band = new T.CatmullRomCurve3(
+      [0.12, 0.155, 0.19].map((t) => path.getPointAt(sign < 0 ? t : 1 - t))
+    );
+    const collar = new T.Mesh(new T.TubeGeometry(band, 12, 0.0185, 32), stripe);
+    const badge = new T.Mesh(new T.CylinderGeometry(0.054, 0.054, 0.011, 40), iron);
+    badge.position.set(0, -0.203, sign * 0.105);
+    badge.rotation.x = Math.PI / 2;
+    const ring = new T.Mesh(new T.TorusGeometry(0.045, 0.003, 8, 40), stripe);
+    ring.position.set(0, -0.203, 0.111 * sign);
+    bell.add(collar, badge, ring);
+  }
+  return bell;
+}
+
+function athlete(model: Model, ghost = false) {
+  const { source, bind, joints, basis } = model;
+  const group = new T.Group();
+  const { material, regions } = uniformMaterial();
+  const anatomy = model.atlas ? createAtlas(model.atlas, ghost) : null;
+  if (anatomy) group.add(anatomy.group);
+  const skin = new T.SkinnedMesh(
+    source.geometry,
+    ghost
+      ? new T.MeshBasicMaterial({
+          color: ice,
+          transparent: true,
+          opacity: 0.24,
+          depthWrite: false,
+          side: T.BackSide
+        })
+      : material
+  );
+  if (ghost) {
+    // Highlight the other rep's silhouette without obscuring its joints.
+    skin.material.onBeforeCompile = (shader) => {
+      shader.vertexShader =
+        "varying float rim;\n" +
+        shader.vertexShader.replace(
+          "#include <defaultnormal_vertex>",
+          "#include <defaultnormal_vertex>\n rim=abs(normalize(transformedNormal).z);"
+        );
+      shader.fragmentShader =
+        "varying float rim;\n" +
+        shader.fragmentShader.replace(
+          "#include <opaque_fragment>",
+          "diffuseColor.a = mix(0.75,0.2,smoothstep(0.03,0.42,rim));\n#include <opaque_fragment>"
+        );
+    };
+  }
+  const bones = joints.map((name) => {
+    const bone = new T.Bone();
+    bone.position.copy(bind[name]);
+    return bone;
+  });
+  group.add(skin, ...bones);
+  group.updateMatrixWorld();
+  skin.bind(new T.Skeleton(bones));
+  skin.frustumCulled = false;
+  skin.castShadow = skin.receiveShadow = !ghost;
+  const bell = ghost ? null : kettlebell();
+  if (bell) group.add(bell);
+  const line = new T.LineSegments(
+    new T.BufferGeometry(),
+    new T.LineBasicMaterial({
+      color: ghost ? ice : lime,
+      depthTest: false,
+      transparent: true,
+      opacity: 0.88
+    })
+  );
+  const links: Joint[][] = [
+    ["shoulderL", "shoulderR"],
+    ["hipL", "hipR"],
+    ["ankleL", "kneeL", "hipL", "shoulderL", "elbowL", "wristL"],
+    ["ankleR", "kneeR", "hipR", "shoulderR", "elbowR", "wristR"]
+  ];
+  const segments = links.flatMap((chain) => chain.flatMap((name, i) => (i ? [chain[i - 1], name] : [])));
+  line.geometry.setAttribute("position", new T.BufferAttribute(new Float32Array(segments.length * 3), 3));
+  line.frustumCulled = false;
+  line.renderOrder = 3;
+  group.add(line);
+  const dotShape = new T.SphereGeometry(0.017, 12, 8);
+  const dotMaterial = new T.MeshBasicMaterial({
+    color: ghost ? ice : lime,
+    depthTest: false,
+    transparent: true
+  });
+  const markers = Array.from(new Set(segments), (name) => {
+    const dot = new T.Mesh(dotShape, dotMaterial);
+    dot.renderOrder = 4;
+    group.add(dot);
+    return { dot, name };
+  });
+  function update(
+    rig: Rig,
+    layers: AnatomyLayerState,
+    example: boolean,
+    region?: SceneFrame["region"],
+    mode?: SceneFrame["mode"]
+  ) {
+    const anatomical = anatomy && mode && mode !== "athlete";
+    skin.visible = !anatomical && (ghost || layers.body || layers.muscles);
+    if (anatomy) {
+      anatomy.group.visible = !!anatomical;
+      if (anatomical)
+        anatomy.update(
+          rig,
+          mode === "muscles",
+          !layers.muscles ? 0 : region === "Core" ? 3 : region === "Shoulders" ? 5 : 1
+        );
+    }
+    regions.value = !layers.muscles ? 0 : region === "Core" ? 2 : region === "Shoulders" ? 3 : 1;
+    bones.forEach((bone, index) => {
+      const name = joints[index];
+      bone.position.copy(rig[name].position);
+      bone.quaternion.copy(rig[name].rotation);
+      const neutral = basis.get(name);
+      if (neutral) bone.quaternion.multiply(neutral);
+    });
+    if (bell) {
+      bell.visible = example;
+      bell.position.copy(rig.handle.position);
+      bell.quaternion.copy(rig.handle.rotation);
+    }
+    const show = layers.skeleton || (!skin.visible && !anatomical);
+    line.visible = show;
+    const points = line.geometry.getAttribute("position");
+    segments.forEach((name, i) => {
+      const { x, y, z } = rig[name].position;
+      points.setXYZ(i, x, y, z);
+    });
+    points.needsUpdate = true;
+    for (const { dot, name } of markers) {
+      dot.visible = show;
+      dot.position.copy(rig[name].position);
+    }
+  }
+  return { group, update, anatomy, bell };
+}
+
+function studio(scene: T.Scene) {
+  scene.add(new T.HemisphereLight(0xe7f5ff, 0x95817b, 1.02));
+  const key = new T.DirectionalLight(0xfff4e3, 3.25);
+  key.position.set(-1.65, 3.4, 3.2);
+  key.castShadow = true;
+  // The light is fixed. Reuse its depth map across orbits and 4K export tiles.
+  key.shadow.autoUpdate = false;
+  key.shadow.mapSize.set(1024, 1024);
+  Object.assign(key.shadow.camera, { top: 2.1, bottom: -1.45, left: -1.63, right: 1.63, near: 1, far: 10 });
+  key.shadow.radius = 3;
+  key.shadow.normalBias = 0.003;
+  key.shadow.bias = -0.0003;
+  const rim = new T.DirectionalLight(0xb4d8ff, 4.1);
+  rim.position.set(1, 1.4, -3);
+  const edge = new T.DirectionalLight(0xffe5d6, 1.45);
+  edge.position.set(3, 1, 1);
+  scene.add(key, rim, edge);
+  const ground = new T.Mesh(new T.PlaneGeometry(10, 10), new T.ShadowMaterial({ opacity: 0.3 }));
+  ground.rotation.x = -Math.PI / 2;
+  ground.receiveShadow = true;
+  scene.add(ground);
+  const ticks: T.Vector3[] = [];
+  function point(angle: number, radius: number) {
+    return new T.Vector3(Math.sin(angle) * radius, 0.002, Math.cos(angle) * radius);
+  }
+  for (let i = 0; i < 144; i++) {
+    const theta = (i * Math.PI) / 72;
+    ticks.push(point(theta, 1), point(theta, i % 12 === 0 ? 1.08 : 1.024));
+    for (const radius of [0.55, 0.975]) ticks.push(point(theta, radius), point(theta + Math.PI / 72, radius));
+  }
+  const marks = new T.LineSegments(
+    new T.BufferGeometry().setFromPoints(ticks),
+    new T.LineBasicMaterial({ color: 0xc7dedc, transparent: true, opacity: 0.23 })
+  );
+  scene.add(marks);
+  const shadow = new T.Mesh(
+    new T.PlaneGeometry(2.1, 1.44),
+    new T.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      vertexShader: `varying vec2 vUv; void main(){vUv = uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}`,
+      fragmentShader: `varying vec2 vUv; void main(){
+      vec2 p = vUv - 0.5;
+      vec2 d = vec2(abs(p.x)-0.13,p.y);
+      float contact=exp(-dot(d*d,vec2(420.0,100.0)));
+      gl_FragColor=vec4(0.0,0.0,0.0,0.52*exp(-dot(p,p)*22.0)+0.47*contact);
+    }`
+    })
+  );
+  shadow.rotation.x = -Math.PI / 2;
+  shadow.position.set(0, 0.001, 0.07);
+  scene.add(shadow);
+  return key;
+}
+
+export function createStage(canvas: HTMLCanvasElement, model: Model, live: boolean) {
+  const renderer = new T.WebGLRenderer({ canvas, antialias: true, alpha: true });
+  // On software WebGL, a second pass over the full atlas for each shadow
+  // map can block playback. Keep baked occlusion, contact shadows and every
+  // selectable part. High-resolution exports still use the full light rig.
+  const gl = renderer.getContext();
+  const details = gl.getExtension("WEBGL_debug_renderer_info");
+  const software =
+    details &&
+    /swiftshader|llvmpipe|softpipe|software rasterizer|microsoft basic render driver/i.test(
+      gl.getParameter(details.UNMASKED_RENDERER_WEBGL)
+    );
+  const shadows = !live && !software;
+  renderer.shadowMap.enabled = shadows;
+  renderer.shadowMap.type = T.PCFShadowMap;
+  const scene = new T.Scene();
+  const key = studio(scene);
+  const camera = new T.OrthographicCamera(-1, 1, 1, -1, 0.1, 20);
+  const body = athlete(model);
+  const ghost = athlete(model, true);
+  const trace = new T.Line(
+    new T.BufferGeometry(),
+    new T.LineDashedMaterial({
+      color: lime,
+      dashSize: 0.013,
+      gapSize: 0.018,
+      transparent: true,
+      opacity: 0.9
+    })
+  );
+  scene.add(body.group, ghost.group, trace);
+  let current: SceneFrame | null = null;
+  let mode: SceneFrame["mode"];
+  let rep: Rep | undefined;
+  let liveTrail: T.Vector3[] = [];
+  let latest: MotionSample["pose"] | undefined;
+  let attempt: number | null | undefined;
+  // Merge initial sizing, pose and pointer changes into one render.
+  let request = 0;
+  let playing = false;
+  let target = new T.Vector3(0, 0.875, 0.16);
+  let range = 1;
+  // Magnification follows the selected vertex, including through playback.
+  function retarget() {
+    const next = new T.Vector3(0, mode && mode !== "athlete" ? 0.85 : 0.89, 0.16);
+    const anchor = range > 1 ? body.anatomy?.anchor() : null;
+    if (anchor) next.lerp(anchor, Math.min(1, (range - 1) * 2));
+    camera.position.add(next.clone().sub(target));
+    target = next;
+  }
+  const render = () => {
+    if (request) return;
+    request = requestAnimationFrame(() => {
+      request = 0;
+      retarget();
+      renderer.render(scene, camera);
+    });
+  };
+  const wrist = (rig: Rig) => rig.wristR.position.clone().lerp(rig.wristL.position, 0.5);
+
+  function update(frame: SceneFrame | null) {
+    // Preserve the renderer and viewpoint across reacquisition. Clear the
+    // previous subject and the trail immediately on loss of evidence.
+    current = frame;
+    body.group.visible = !!frame;
+    if (!frame) {
+      liveTrail = [];
+      attempt = undefined;
+      latest = undefined;
+      rep = undefined;
+      ghost.group.visible = trace.visible = false;
+      trace.geometry.dispose();
+      trace.geometry = new T.BufferGeometry();
+      render();
+      return;
+    }
+    if (playing !== !!frame.playing) {
+      playing = !!frame.playing;
+      renderer.shadowMap.enabled = shadows && !playing;
+      resize(canvas.clientWidth, canvas.clientHeight);
+    }
+    key.shadow.needsUpdate = true;
+    const forward = facing(frame.rep?.samples[0].pose ?? frame.pose);
+    if (mode !== frame.mode) {
+      mode = frame.mode;
+      rep = undefined;
+      body.anatomy?.clear();
+    }
+    const bind = mode && mode !== "athlete" && model.atlas ? model.atlas.bind : model.bind;
+    const rig = solveRig(bind, frame.pose, forward);
+    body.update(rig, frame.layers, !!frame.example, frame.region, mode);
+    body.anatomy?.select(frame.selection);
+    if (body.bell && frame.selection?.isolated && frame.selection.kind === "bones") body.bell.visible = false;
+    ghost.group.visible = !!frame.compare;
+    if (frame.compare) ghost.update(solveRig(bind, frame.compare.pose), frame.layers, false, undefined, mode);
+    ghost.anatomy?.select(frame.selection);
+    trace.visible = frame.layers.trail;
+    let points: T.Vector3[] | undefined;
+    if (frame.rep && frame.rep !== rep) {
+      rep = frame.rep;
+      points = rep.samples.map((s) => wrist(solveRig(bind, s.pose, forward)));
+    } else if (!frame.rep && latest !== frame.pose) {
+      latest = frame.pose;
+      if (frame.attempt !== attempt) liveTrail = [];
+      attempt = frame.attempt;
+      liveTrail = [...liveTrail.slice(-50), wrist(rig)];
+      if (trace.visible) points = liveTrail;
+    }
+    if (points) {
+      trace.geometry.dispose();
+      trace.geometry = new T.BufferGeometry().setFromPoints(points);
+      trace.computeLineDistances();
+    }
+    render();
+  }
+
+  function resize(width: number, height: number) {
+    if (!width || !height) return;
+    // Supersample still poses. The live path leaves headroom for inference.
+    const density = live
+      ? Math.min(1.25, window.devicePixelRatio)
+      : playing || software
+        ? 1
+        : Math.min(
+            3840 / width,
+            2160 / height,
+            document.fullscreenElement ? 4 : Math.max(2, window.devicePixelRatio)
+          );
+    const size = renderer.getSize(new T.Vector2());
+    if (size.x !== width || size.y !== height || renderer.getPixelRatio() !== density)
+      renderer.setDrawingBufferSize(width, height, density);
+  }
+
+  function view(azimuth: number, elevation: number, zoom: number) {
+    const width = canvas.clientWidth,
+      height = canvas.clientHeight;
+    if (!width || !height) return;
+    const aspect = width / height;
+    range = zoom;
+    const span = Math.max(live ? 2.13 : 2.08, 2.02 / aspect) / zoom;
+    resize(width, height);
+    camera.top = span / 2;
+    camera.bottom = -span / 2;
+    camera.left = (-span * aspect) / 2;
+    camera.right = (span * aspect) / 2;
+    camera.position.setFromSphericalCoords(5, Math.PI / 2 - elevation, azimuth).add(target);
+    camera.lookAt(target);
+    camera.updateProjectionMatrix();
+    render();
+  }
+  function dispose() {
+    cancelAnimationFrame(request);
+    scene.traverse((node) => {
+      if (node instanceof T.SkinnedMesh) node.skeleton.dispose();
+      if (node instanceof T.Mesh || node instanceof T.Line) {
+        node.geometry.dispose();
+        node.material.dispose();
+      }
+    });
+    key.shadow.dispose();
+    renderer.dispose();
+  }
+  function identify(clientX: number, clientY: number) {
+    if (!body.anatomy?.group.visible) return "";
+    const rect = canvas.getBoundingClientRect();
+    const pointer = new T.Vector2(
+      (2 * (clientX - rect.left)) / rect.width - 1,
+      1 - (2 * (clientY - rect.top)) / rect.height
+    );
+    const ray = new T.Raycaster();
+    ray.setFromCamera(pointer, camera);
+    const label = body.anatomy.identify(ray, body.bell);
+    render();
+    return label;
+  }
+  function clearSelection() {
+    body.anatomy?.clear();
+    render();
+  }
+  return {
+    view,
+    update,
+    dispose,
+    identify,
+    clearSelection,
+    exportPng() {
+      const previous = renderer.shadowMap.enabled;
+      renderer.shadowMap.enabled = true;
+      key.shadow.needsUpdate = true;
+      try {
+        // Rendering and canvas restoration are synchronous. Only PNG encoding
+        // continues after control returns to the browser.
+        retarget();
+        const caption =
+          current?.sample && current.rep
+            ? {
+                sample: current.sample,
+                elapsed: current.sample.time - current.rep.samples[0].time,
+                example: !!current.example,
+                selection: current.selection,
+                closeUp: range > 1.01 && !!current.selection
+              }
+            : undefined;
+        return renderPosePng(renderer, scene, camera, [body.group, ghost.group, trace], caption);
+      } finally {
+        renderer.shadowMap.enabled = previous;
+      }
+    }
+  };
+}

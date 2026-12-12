@@ -17,7 +17,7 @@ const layers: AnatomyLayerState = {
   body: true,
   muscles: false,
   skeleton: true,
-  gaussian: false
+  trail: false
 };
 
 type SentMessage = {
@@ -165,6 +165,12 @@ function makeFinitePose(): {
   landmarks[27] = { x: 0.49, y: 0.9, z: 0, visibility: 1 };
   landmarks[28] = { x: 0.51, y: 0.9, z: 0, visibility: 1 };
 
+  // Non-collapsed legs and torso let these fixtures exercise the view gate.
+  for (const [left, y] of [[7, -1.25], [11, -1], [23, 0], [25, 1], [27, 2]]) {
+    worldLandmarks[left] = { x: -0.02, y, z: 0, visibility: 1 };
+    worldLandmarks[left + 1] = { x: 0.02, y, z: 0, visibility: 1 };
+  }
+
   return { landmarks, worldLandmarks };
 }
 
@@ -187,12 +193,12 @@ function makeLivePose(centerX = 0.5): {
   return pose;
 }
 
-function makeCalibratableLivePose(centerX = 0.5): {
+function makeCalibratableLivePose(centerX = 0.5, hipAngle = 168): {
   landmarks: NormalizedLandmark[];
   worldLandmarks: Landmark[];
 } {
   const pose = makeLivePose(centerX);
-  const hipRadians = (168 * Math.PI) / 180;
+  const hipRadians = (hipAngle * Math.PI) / 180;
   const kneeRadians = (174 * Math.PI) / 180;
   const shoulderOffsetX = Math.sin(hipRadians);
   const shoulderOffsetY = Math.cos(hipRadians);
@@ -221,8 +227,10 @@ function latestWorker(): WorkerStub {
   return worker;
 }
 
+type CoachHook = { result: { current: ReturnType<typeof usePoseCoach> } };
+
 async function makeModelReady(
-  result: { result: { current: ReturnType<typeof usePoseCoach> } },
+  result: CoachHook,
   delegate: "GPU" | "CPU" = "GPU"
 ) {
   await act(async () => latestWorker().emitReady(delegate));
@@ -286,9 +294,7 @@ async function flushMicrotasks(iterations = 8) {
   });
 }
 
-async function startLiveSession(
-  hook: ReturnType<typeof renderHook<ReturnType<typeof usePoseCoach>, unknown>>
-) {
+async function startLiveSession(hook: CoachHook) {
   const liveVideo = makeVideo();
   Object.defineProperty(liveVideo, "readyState", {
     configurable: true,
@@ -310,8 +316,8 @@ async function startLiveSession(
 
   act(() => hook.result.current.attachVideo(liveVideo));
   await act(async () => hook.result.current.startCamera());
-  await waitFor(() => expect(hook.result.current.mode).toBe("live"));
-  await waitFor(() => expect(pendingVideoFrames).toHaveLength(1));
+  expect(hook.result.current.mode).toBe("live");
+  if ("requestVideoFrameCallback" in liveVideo) expect(pendingVideoFrames).toHaveLength(1);
   return { liveVideo, track };
 }
 
@@ -328,7 +334,7 @@ async function emitNextLiveResult(
 }
 
 async function acquireLiveSubject(
-  hook: ReturnType<typeof renderHook<ReturnType<typeof usePoseCoach>, unknown>>,
+  hook: CoachHook,
   worker: WorkerStub,
   centerX = 0.5,
   firstTimestamp = 0.1
@@ -346,7 +352,7 @@ async function acquireLiveSubject(
 }
 
 async function saveLiveCalibration(
-  hook: ReturnType<typeof renderHook<ReturnType<typeof usePoseCoach>, unknown>>,
+  hook: CoachHook,
   worker: WorkerStub,
   centerX = 0.5,
   firstTimestamp = 0.35
@@ -1141,7 +1147,8 @@ describe("usePoseCoach clip analysis protocol", () => {
     );
 
     const replacementWorker = latestWorker();
-    await act(async () => replacementWorker.emitReady());
+    expect(replacementWorker.sent[0].message).toEqual({ type: "initialize", preferCpu: true });
+    await act(async () => replacementWorker.emitReady("CPU"));
     expect(hook.result.current.modelStatus).toBe("ready");
 
     let secondRun!: ReturnType<typeof hook.result.current.analyzeClip>;
@@ -1225,7 +1232,7 @@ describe("usePoseCoach clip analysis protocol", () => {
     expect(hook.result.current.modelStatus).toBe("error");
   });
 
-  it("uses the settings snapshot captured when clip analysis begins", async () => {
+  it("uses the captured settings and the cropped bitmap aspect for clip measurements", async () => {
     const hook = renderHook(
       ({ coachSettings }: { coachSettings: CoachSettings }) => usePoseCoach(coachSettings, layers),
       { initialProps: { coachSettings: { ...settings, sideView: true } } }
@@ -1233,6 +1240,7 @@ describe("usePoseCoach clip analysis protocol", () => {
     await makeModelReady(hook);
     const worker = latestWorker();
     const pose = makeFinitePose();
+    pose.landmarks[11].x = 0.30;
     let analysisPromise!: ReturnType<typeof hook.result.current.analyzeClip>;
 
     act(() => {
@@ -1251,6 +1259,9 @@ describe("usePoseCoach clip analysis protocol", () => {
     expect(run.supportedFrames).toBe(1);
     expect(run.samples).toHaveLength(1);
     expect(run.samples[0].analysis.metrics.cameraQuality).toBeCloseTo(0.28);
+    expect(run.samples[0].analysis.metrics.torsoLean).toBeCloseTo(
+      Math.atan2(0.025 * 640 / 576, 0.30) * 180 / Math.PI, 6
+    );
   });
 
   it("counts a frame as supported only when exactly one person is detected", async () => {
@@ -1407,6 +1418,150 @@ describe("usePoseCoach clip analysis protocol", () => {
     await waitFor(() => expect(pendingVideoFrames).toHaveLength(1));
     await fireNextVideoFrame(4);
     await expect(clipRun).resolves.toMatchObject({ processedFrames: 1 });
+  });
+
+  it("invalidates guidance after a wall-clock gap and rejects the late result before reacquisition", async () => {
+    const hook = renderHook(() => usePoseCoach(settings, layers));
+    await makeModelReady(hook);
+    const worker = latestWorker();
+    await startLiveSession(hook);
+    await acquireLiveSubject(hook, worker);
+    act(() => hook.result.current.startCalibration());
+    vi.useFakeTimers();
+    await fireNextVideoFrame(0.4);
+    await emitResult(worker, worker.frameRequests[3], { poseCount: 1, ...makeLivePose() });
+    await fireNextVideoFrame(0.5);
+    const lateFrame = worker.frameRequests[4];
+    const epoch = hook.result.current.liveGuidanceEpoch;
+    expect(hook.result.current.analysis).not.toBeNull();
+    act(() => { vi.advanceTimersByTime(501); });
+    expect(hook.result.current.analysis).toBeNull();
+    expect(hook.result.current.livePoseState).toBe("searching");
+    expect(hook.result.current.liveGuidanceEpoch).toBe(epoch + 1);
+    expect(hook.result.current.isCalibrating).toBe(false);
+    await emitResult(worker, lateFrame, { poseCount: 1, ...makeLivePose() });
+    expect(hook.result.current.livePoseState).toBe("searching");
+
+    for (const time of [0.6, 0.7, 0.8]) {
+      expect(hook.result.current.analysis).toBeNull();
+      await fireNextVideoFrame(time);
+      await emitResult(worker, worker.frameRequests.at(-1)!, { poseCount: 1, ...makeLivePose() });
+    }
+    expect(hook.result.current.livePoseState).toBe("tracked");
+    expect(worker.terminate).not.toHaveBeenCalled();
+  });
+
+  it("stops a silent live worker, releases the camera and starts a CPU worker without user intervention", async () => {
+    const hook = renderHook(() => usePoseCoach(settings, layers));
+    await makeModelReady(hook);
+    const worker = latestWorker();
+    vi.useFakeTimers();
+    const { track, liveVideo } = await startLiveSession(hook);
+    await fireNextVideoFrame(0.1);
+    act(() => { vi.advanceTimersByTime(7_900); });
+    await fireNextVideoFrame(8);
+    expect(worker.frameRequests).toHaveLength(1);
+    expect(track.stop).not.toHaveBeenCalled();
+    act(() => { vi.advanceTimersByTime(100); });
+    expect(hook.result.current.mode).toBe("ready");
+    expect(hook.result.current.cameraError).toMatch(/stopped responding/i);
+    expect(track.stop).toHaveBeenCalledOnce();
+    expect(liveVideo.srcObject).toBeNull();
+    expect(pendingVideoFrames).toHaveLength(0);
+    expect(worker.terminate).toHaveBeenCalledOnce();
+    expect(latestWorker().sent[0].message).toMatchObject({ type: "initialize", preferCpu: true });
+    await act(async () => latestWorker().emitReady("CPU"));
+    expect(hook.result.current.modelStatus).toBe("ready");
+    expect(hook.result.current.mode).toBe("ready");
+  });
+
+  it("releases a stalled feed that never delivers its first frame without restarting the worker", async () => {
+    const hook = renderHook(() => usePoseCoach(settings, layers));
+    await makeModelReady(hook);
+    vi.useFakeTimers();
+    const { track } = await startLiveSession(hook);
+    act(() => { vi.advanceTimersByTime(8_001); });
+    expect(track.stop).toHaveBeenCalledOnce();
+    expect(hook.result.current.mode).toBe("ready");
+    expect(hook.result.current.cameraError).toMatch(/feed stopped/i);
+    expect(latestWorker().terminate).not.toHaveBeenCalled();
+    expect(pendingVideoFrames).toHaveLength(0);
+  });
+
+  it("stops on pagehide even when coaching is paused and leaves the demo alone", async () => {
+    const hook = renderHook(() => usePoseCoach(settings, layers));
+    await makeModelReady(hook);
+    vi.useFakeTimers();
+    const { track } = await startLiveSession(hook);
+    act(() => hook.result.current.togglePause());
+    act(() => { vi.advanceTimersByTime(9_000); });
+    expect(hook.result.current.mode).toBe("paused");
+    expect(track.stop).not.toHaveBeenCalled();
+    act(() => { window.dispatchEvent(new Event("pagehide")); });
+    expect(track.stop).toHaveBeenCalledOnce();
+    expect(hook.result.current.mode).toBe("ready");
+    act(() => hook.result.current.startDemo());
+    act(() => { window.dispatchEvent(new Event("pagehide")); });
+    expect(hook.result.current.mode).toBe("demo");
+    expect(hook.result.current.cameraError).toBe("");
+  });
+
+  it.each(["ended", "error", "worker failure"])("stops capture on %s", async (event) => {
+    const hook = renderHook(() => usePoseCoach(settings, layers));
+    await makeModelReady(hook);
+    const { track, liveVideo } = await startLiveSession(hook);
+    await fireNextVideoFrame(0.1);
+    act(() => {
+      if (event === "worker failure") latestWorker().onerror?.();
+      else liveVideo.dispatchEvent(new Event(event));
+    });
+    expect(hook.result.current.mode).toBe("ready");
+    expect(hook.result.current.modelError || hook.result.current.cameraError).toBeTruthy();
+    expect(track.stop).toHaveBeenCalledOnce();
+    expect(liveVideo.srcObject).toBeNull();
+    expect(pendingVideoFrames).toHaveLength(0);
+    if (event === "worker failure") expect(hook.result.current.modelStatus).toBe("error");
+  });
+
+  it("never reprocesses a frozen camera frame on display refresh", async () => {
+    delete (HTMLVideoElement.prototype as Partial<HTMLVideoElement>).requestVideoFrameCallback;
+    let refresh!: FrameRequestCallback;
+    vi.stubGlobal("requestAnimationFrame", vi.fn((next: FrameRequestCallback) => {
+      refresh = next;
+      return 1;
+    }));
+    const hook = renderHook(() => usePoseCoach(settings, layers));
+    await makeModelReady(hook);
+    const worker = latestWorker();
+    const { liveVideo } = await startLiveSession(hook);
+    await act(async () => refresh(100));
+    await emitResult(worker, worker.frameRequests[0]);
+    await act(async () => refresh(200));
+    expect(createImageBitmapMock).toHaveBeenCalledOnce();
+    liveVideo.currentTime = 0.25;
+    await act(async () => refresh(300));
+    expect(worker.frameRequests.map((frame) => frame.sourceTimestamp)).toEqual([0, 250]);
+  });
+
+  it("bounds portrait camera transfers and falls back to native extraction when resizing fails", async () => {
+    const hook = renderHook(() => usePoseCoach(settings, layers));
+    await makeModelReady(hook);
+    const worker = latestWorker();
+    const { liveVideo } = await startLiveSession(hook);
+    Object.defineProperties(liveVideo, {
+      videoWidth: { configurable: true, value: 1080 },
+      videoHeight: { configurable: true, value: 1920 }
+    });
+    createImageBitmapMock.mockRejectedValueOnce(new DOMException("No resize", "NotSupportedError"));
+    await fireNextVideoFrame(0.1);
+    expect(createImageBitmapMock).toHaveBeenCalledWith(liveVideo, {
+      resizeWidth: 540, resizeHeight: 960, resizeQuality: "medium"
+    });
+    expect(worker.frameRequests).toHaveLength(0);
+    await fireNextVideoFrame(0.2);
+    expect(createImageBitmapMock).toHaveBeenLastCalledWith(liveVideo);
+    expect(worker.frameRequests).toHaveLength(1);
+    expect(hook.result.current.mode).toBe("live");
   });
 
   it("preserves live backpressure and recovers a silent live frame when the session ends", async () => {
@@ -1638,6 +1793,76 @@ describe("usePoseCoach clip analysis protocol", () => {
     expect(hook.result.current.calibrationMessage).toMatch(/tracking restarted/i);
   });
 
+  it("uses the live frame aspect for calibration and drops queued evidence after rotation", async () => {
+    const hook = renderHook(() => usePoseCoach(settings, layers));
+    await makeModelReady(hook);
+    const worker = latestWorker();
+    const { liveVideo } = await startLiveSession(hook);
+    await acquireLiveSubject(hook, worker);
+    act(() => hook.result.current.startCalibration());
+    for (let index = 0; index < 48; index++) {
+      const pose = makeCalibratableLivePose();
+      pose.landmarks[11].x += 0.04;
+      pose.landmarks[12].x += 0.04;
+      await emitNextLiveResult(worker, 0.4 + index * 0.05, { poseCount: 1, ...pose });
+    }
+    const expected = Math.atan2(0.04 * 16 / 9, 0.30) * 180 / Math.PI;
+    expect(hook.result.current.calibration?.uprightTorsoLean).toBeCloseTo(expected, 6);
+    expect(hook.result.current.analysis?.metrics.torsoLean).toBeCloseTo(expected, 6);
+    await fireNextVideoFrame(2.8);
+    const stale = worker.frameRequests.at(-1)!;
+    Object.defineProperties(liveVideo, {
+      videoWidth: { configurable: true, value: 1080 },
+      videoHeight: { configurable: true, value: 1920 }
+    });
+    act(() => { liveVideo.dispatchEvent(new Event("resize")); });
+    expect(hook.result.current.cameraOptics?.aspectRatio).toBeCloseTo(9 / 16);
+    expect(hook.result.current.calibration).toBeNull();
+    await emitResult(worker, stale, { poseCount: 1, ...makeLivePose() });
+    expect(hook.result.current.analysis).toBeNull();
+    expect(hook.result.current.livePoseState).toBe("searching");
+    await acquireLiveSubject(hook, worker, 0.5, 2.9);
+    expect(hook.result.current.calibration).toBeNull();
+  });
+
+  it("keeps calibration motion out of rep counts and automatic review", async () => {
+    const onComplete = vi.fn();
+    const hook = renderHook(() => usePoseCoach(settings, layers, { target: 1, onComplete }));
+    await makeModelReady(hook);
+    const worker = latestWorker();
+    await startLiveSession(hook);
+    await acquireLiveSubject(hook, worker);
+    act(() => hook.result.current.startCalibration());
+    for (const [index, angle] of [168, 120, 145, 168].entries()) {
+      const pose = makeCalibratableLivePose(0.5, angle);
+      pose.landmarks[15].y = pose.landmarks[16].y = index === 3 ? 0.3 : 0.65;
+      await emitNextLiveResult(worker, 0.4 + index * 0.1, { poseCount: 1, ...pose });
+      expect(hook.result.current.analysis?.assessmentStatus).toBe("unassessed");
+    }
+    expect(hook.result.current.analysis?.repCount).toBe(0);
+    expect(hook.result.current.isCalibrating).toBe(true);
+    expect(onComplete).not.toHaveBeenCalled();
+  });
+
+  it("starts a fresh attempt if the coaching thresholds change mid-swing", async () => {
+    const hook = renderHook((input) => usePoseCoach(input, layers), { initialProps: settings });
+    await makeModelReady(hook);
+    const worker = latestWorker();
+    await startLiveSession(hook);
+    await acquireLiveSubject(hook, worker);
+    for (const [index, angle] of [168, 120, 145].entries()) {
+      const pose = makeCalibratableLivePose(0.5, angle);
+      await emitNextLiveResult(worker, 0.4 + index * 0.12, { poseCount: 1, ...pose });
+    }
+    expect(hook.result.current.analysis?.phase).toBe("drive");
+    act(() => hook.rerender({ ...settings, experience: "advanced" }));
+    const top = makeCalibratableLivePose();
+    top.landmarks[15].y = top.landmarks[16].y = 0.3;
+    await emitNextLiveResult(worker, 0.8, { poseCount: 1, ...top });
+    expect(hook.result.current.analysis?.repCount).toBe(0);
+    expect(hook.result.current.analysis?.assessmentStatus).toBe("unassessed");
+  });
+
   it("discards a saved reference when the camera session ends", async () => {
     const hook = renderHook(() => usePoseCoach(settings, layers));
     await makeModelReady(hook);
@@ -1674,5 +1899,28 @@ describe("usePoseCoach clip analysis protocol", () => {
     expect(hook.result.current.calibration).toBeNull();
     expect(hook.result.current.analysis).toBeNull();
     expect(hook.result.current.livePoseState).toBe("searching");
+  });
+
+  it("releases the camera and hands off only completed traces at the auto-review target", async () => {
+    const onComplete = vi.fn();
+    const hook = renderHook(() => usePoseCoach(settings, layers, { target: 3, onComplete }));
+    await makeModelReady(hook);
+    const worker = latestWorker();
+    const { track } = await startLiveSession(hook);
+    await acquireLiveSubject(hook, worker);
+    for (let rep = 0; rep < 3; rep++) {
+      for (const [index, angle] of [168, 168, 168, 168, 150, 120, 145, 168].entries()) {
+        const pose = makeCalibratableLivePose(0.5, angle);
+        pose.landmarks[15].y = pose.landmarks[16].y = index === 7 ? 0.3 : 0.65;
+        await fireNextVideoFrame(0.4 + rep * 0.8 + index * 0.1);
+        expect(track.stop).not.toHaveBeenCalled();
+        await emitResult(worker, worker.frameRequests.at(-1)!, { poseCount: 1, ...pose });
+      }
+    }
+    expect(onComplete).toHaveBeenCalledOnce();
+    expect(onComplete).toHaveBeenCalledWith([1,2,3].map(number => expect.objectContaining({ number })));
+    expect(track.stop).toHaveBeenCalledOnce();
+    expect(hook.result.current.mode).toBe("ready");
+    expect(hook.result.current.getReplays()).toEqual([]);
   });
 });
