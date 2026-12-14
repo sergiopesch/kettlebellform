@@ -187,9 +187,9 @@ export function movementRig(b: BindPose, id: MovementId, t: number): Rig {
       return grip(r);
     }
     case "row": {
-      const r = stance(b, 10, 40, 54, 0.17);
+      const r = stance(b, 8, 40, 54, 0.125);
       arm(b, r, "L", -19, -29, 0.205, 0.2);
-      arm(b, r, "R", -46 * depth, 4 + 13 * depth, 0.28, 0.365);
+      arm(b, r, "R", -82 * depth, 4 + 12 * depth, 0.29, 0.378);
       return grip(r, true);
     }
     case "press":

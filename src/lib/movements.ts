@@ -82,7 +82,7 @@ export const lessons = [
     steps: [
       [0, "Hinge", "Right hand on the bell. Brace the free hand on the thigh."],
       [0.1, "Pull", "Drive your elbow toward your hip. Keep your chest square."],
-      [0.44, "Hold", "Pause with the bell near your ribs."],
+      [0.44, "Hold", "Pause at the top without shrugging."],
       [0.56, "Lower", "Extend your elbow slowly. Repeat on both sides."]
     ]
   },

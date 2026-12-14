@@ -101,6 +101,16 @@ export function checkRigMotion(bind: BindPose) {
 }
 
 export function checkLessonMotion(bind: BindPose) {
+  it("shows the row pull with a clear hand lift and an elbow behind the torso", () => {
+    const start = movementRig(bind, "row", 0);
+    const hold = movementRig(bind, "row", 0.49);
+    const upperArm = bind.shoulderR.distanceTo(bind.elbowR);
+    expect(hold.wristR.position.y - start.wristR.position.y).toBeGreaterThan(0.7 * upperArm);
+    const torso = hold.hipR.position.clone().sub(hold.shoulderR.position);
+    const arm = hold.elbowR.position.clone().sub(hold.shoulderR.position);
+    expect(arm.z * torso.y - arm.y * torso.z).toBeGreaterThan(0);
+  });
+
   it.each(lessons)("checks segment lengths and approximate bell clearance through $id", ({ id }) => {
     let max = 0,
       clearance = Infinity;
