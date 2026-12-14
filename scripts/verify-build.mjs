@@ -75,6 +75,20 @@ async function verifyAsset(name, extension, budget) {
 await verifyAsset("athlete", "glb", 750 * KIB);
 await verifyAsset("atlas", "bin", 5 * MIB);
 
+// Vite shares identical frames (e.g. the two feet-down march poses).
+// Check the emitted content independently of its chosen filename.
+const digest = async (file) => createHash("sha256").update(await readFile(file)).digest("hex");
+const rendered = new Set(await Promise.all(files.filter((file) => file.endsWith(".webp")).map(digest)));
+const covers = (await readdir("src/assets/moves")).filter((name) => name.endsWith(".webp"));
+if (covers.length !== 10) fail("Expected ten movement covers.");
+for (const file of covers) {
+  const id = basename(file, ".webp");
+  const phases = [0, 1, 2, 3].map((i) => `phases/${id}-${i}.webp`);
+  for (const study of ["moves/" + file, ...phases]) {
+    if (!rendered.has(await digest(join("src/assets", study)))) fail("Missing study " + study);
+  }
+}
+
 // Chromium writes extended WebP with 24-bit little-endian dimensions minus one.
 for (const plate of ["hinge-chart", "swing-atlas"]) {
   const source = await verifyAsset(plate, "webp");

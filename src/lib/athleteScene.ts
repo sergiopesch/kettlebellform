@@ -26,7 +26,7 @@ export type SceneFrame = {
   region?: "Hinge" | "Core" | "Shoulders";
 } & (
   | { pose: MotionSample["pose"]; movement?: never }
-  | { movement: Movement; progress: number; separation: number; pose?: never }
+  | { movement: Movement; progress: number; separation: number; cut?: number; pose?: never }
 );
 
 export async function loadAthlete(withAtlas = false) {
@@ -402,11 +402,21 @@ export function createStage(canvas: HTMLCanvasElement, model: Model, live: boole
     camera.position.add(next.clone().sub(target));
     target = next;
   }
+  const section = new T.Plane();
+  function alignSection() {
+    if (!current?.movement || current.cut === undefined) return;
+    // The divider is a fraction of the orthographic view. Hold that plane
+    // fixed in world space when the exporter changes the camera framing.
+    const right = new T.Vector3(1, 0, 0).applyQuaternion(camera.quaternion);
+    const at = target.clone().addScaledVector(right, (current.cut - 0.5) * (camera.right - camera.left));
+    section.setFromNormalAndCoplanarPoint(right, at);
+  }
   const render = () => {
     if (request) return;
     request = requestAnimationFrame(() => {
       request = 0;
       retarget();
+      alignSection();
       renderer.render(scene, camera);
     });
   };
@@ -446,6 +456,8 @@ export function createStage(canvas: HTMLCanvasElement, model: Model, live: boole
       : solveRig(bind, frame.pose, forward);
     demoRig = frame.movement ? rig : undefined;
     body.anatomy?.separate(frame.movement ? frame.separation : 0);
+    renderer.localClippingEnabled = !!frame.movement && frame.cut !== undefined;
+    body.anatomy?.reveal(renderer.localClippingEnabled ? section : null);
     body.update(rig, frame.layers, !!frame.example, frame.region, mode);
     body.anatomy?.select(frame.selection);
     if (body.bell && frame.selection?.isolated && frame.selection.kind === "bones") body.bell.visible = false;
@@ -595,6 +607,7 @@ export function createStage(canvas: HTMLCanvasElement, model: Model, live: boole
         // Rendering and canvas restoration are synchronous. Only PNG encoding
         // continues after control returns to the browser.
         retarget();
+        alignSection();
         const caption = current?.movement
           ? {
               lesson: current.movement.title,
@@ -603,7 +616,8 @@ export function createStage(canvas: HTMLCanvasElement, model: Model, live: boole
               example: true,
               selection: current.selection,
               closeUp: range > 1.01 && !!current.selection,
-              separated: current.separation > 0
+              separated: current.separation > 0,
+              cut: current.cut !== undefined
             }
           : current?.sample && current.rep
             ? {

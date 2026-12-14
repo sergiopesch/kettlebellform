@@ -86,3 +86,133 @@
 .practice [role="alert"] {
   color: #ff9e90;
 }
+.practice .review-image {
+  position: relative;
+  margin: 14px auto 0;
+  max-width: 100%;
+}
+.practice .review-image video {
+  margin: 0;
+  max-height: none;
+}
+.review-trace {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  stroke: #c1fa55;
+  stroke-width: 2;
+  fill: #141719;
+  filter: drop-shadow(0 1px 2px #111b);
+}
+.practice .countdown {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  font:
+    700 82px "Barlow Condensed",
+    sans-serif;
+  color: white;
+  text-shadow: 0 2px 16px black;
+}
+.camera-options,
+.camera-options > div,
+.review-tools,
+.rep-list {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.camera-options,
+.review-tools,
+.rep-list {
+  margin-top: 12px;
+}
+.review-tools span {
+  margin-right: auto;
+  text-transform: capitalize;
+  color: var(--soft);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.camera-options {
+  justify-content: space-between;
+}
+.rep-list {
+  overflow: auto;
+  scrollbar-width: thin;
+}
+.practice :is(.rep-list, .review-tools, .camera-options) button {
+  background: #232829;
+  display: flex;
+  border-radius: 6px;
+  min-height: 32px;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  flex: none;
+  font-size: 13px;
+  text-transform: capitalize;
+}
+.practice :is(.rep-list, .review-tools, .camera-options) button[aria-pressed="true"] {
+  background: #c1fa5520;
+  color: var(--accent);
+}
+.review-signal {
+  position: relative;
+  height: 44px;
+  margin-top: 7px;
+  background: #090b0b;
+  border-radius: 6px;
+  overflow: hidden;
+}
+.review-signal svg,
+.review-signal input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+}
+.review-signal input {
+  appearance: none;
+  background: transparent;
+  cursor: ew-resize;
+}
+.review-signal input::-webkit-slider-thumb {
+  appearance: none;
+  background: #fff;
+  width: 3px;
+  height: 44px;
+}
+.review-signal input::-moz-range-thumb {
+  background: #fff;
+  width: 3px;
+  height: 44px;
+  border: none;
+}
+.practice-results button:has(.lucide-target) :is(svg, strong) {
+  color: #ffba74;
+}
+.practice-results button:has(.lucide-check) svg {
+  color: var(--accent);
+}
+@media (max-width: 460px) {
+  .practice :is(footer, p) {
+    font-size: 12px;
+  }
+  .practice footer {
+    flex-wrap: wrap;
+  }
+  .practice h2 {
+    font-size: 28px;
+  }
+  .practice-results button {
+    font-size: 13px;
+  }
+  .practice :is(.rep-list, .review-tools, .camera-options) button {
+    padding: 4px 9px;
+  }
+}

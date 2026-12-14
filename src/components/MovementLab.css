@@ -256,7 +256,7 @@
   background-size: 54px 54px;
   mask-image: radial-gradient(ellipse at center, #000 10%, transparent 88%);
 }
-.movement-stage :is(canvas, .joint-guide) {
+.movement-stage :is(canvas, .joint-guide, .peel, .pin-field) {
   position: absolute;
   inset: 0;
   width: 100%;
@@ -389,7 +389,7 @@
   gap: 6px;
   font-size: 11px;
   font-weight: 550;
-  height: clamp(55px, 7.4vh, 77px);
+  height: clamp(45px, 6.9vh, 74px);
   border-radius: 8px;
 }
 .layers button svg {
@@ -550,13 +550,13 @@
   color: #c9cfd3;
 }
 .transport {
-  padding: 20px clamp(22px, 3cqw, 54px) 22px;
+  padding: 12px clamp(18px, 2.7cqw, 48px) 15px;
   border-top: 1px solid var(--edge);
   background: #101213;
 }
 .cue-line {
   gap: 14px;
-  margin-bottom: 17px;
+  margin-bottom: 8px;
   font-size: 14px;
   line-height: 1.45;
 }
@@ -633,15 +633,32 @@
   box-shadow: 0 0 0 4px #bfff4922;
 }
 .phase-buttons {
-  justify-content: space-between;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 5px;
+  margin-top: 10px;
 }
 .phase-buttons button {
-  height: 25px;
+  height: 50px;
+  display: flex;
+  justify-content: center;
+  gap: 6px;
+  border-radius: 7px;
+  background: #ffffff04;
+  border: 1px solid var(--edge);
   font-size: 12px;
   width: auto;
   font-weight: 500;
 }
+.phase-buttons img {
+  object-fit: contain;
+  height: 100%;
+  width: 46px;
+  flex: none;
+}
 .phase-buttons button[aria-pressed="true"] {
+  background: #bfff490e;
+  border-color: #bfff4950;
   color: var(--accent);
 }
 .move-help {
@@ -707,6 +724,13 @@
   .timeline output span {
     display: none;
   }
+  .phase-buttons button {
+    gap: 0;
+    font-size: 11px;
+  }
+  .phase-buttons img {
+    width: 34px;
+  }
   .cue-line {
     font-size: 13px;
   }
@@ -741,7 +765,7 @@
 @media (max-width: 760px) {
   .movement-app {
     grid-template-rows: 91px minmax(0, 1fr);
-    min-height: 730px;
+    min-height: 684px;
   }
   .movement-header {
     display: grid;
@@ -861,7 +885,7 @@
     font-size: 0;
     gap: 0;
   }
-  .movement-stage :is(canvas, .joint-guide) {
+  .movement-stage :is(canvas, .joint-guide, .peel, .pin-field) {
     top: 14%;
     left: -5%;
     height: 77%;
@@ -878,7 +902,7 @@
     top: 52%;
   }
   .layers button {
-    height: clamp(42px, 6vh, 56px);
+    height: clamp(38px, 5.35vh, 54px);
     font-size: 9px;
     gap: 3px;
   }
@@ -894,9 +918,36 @@
   .layers input {
     width: 42px;
   }
+  .pin-field {
+    container-type: inline-size;
+  }
   .model-pin {
+    --len: 12px;
+    --rise: 20px;
+  }
+  .model-pin span {
+    font-size: 10px;
+    gap: 4px;
+    background: #0e1214a3;
+    border-radius: 5px;
+    padding: 4px;
+  }
+  .model-pin span:before {
     display: none;
   }
+  .model-pin.pin-1 span {
+    translate: min(0px, calc(100cqw - 56px - var(--anchor) - var(--rise) - 100%)) 0;
+    top: calc(12px - var(--rise));
+    left: calc(12px + var(--rise));
+  }
+  .model-pin.low:before {
+    transform: rotate(-45deg);
+  }
+  .model-pin.pin-0 span {
+    right: calc(12px + var(--rise));
+    translate: max(0px, calc(100% + var(--rise) + 5cqw + 5px - var(--anchor))) 0;
+  }
+
   .view-toolbar,
   .zoom-tools {
     bottom: 8px;
@@ -921,14 +972,14 @@
     height: 30px;
   }
   .transport {
-    padding: 12px 14px 15px;
+    padding: 8px 12px 10px;
   }
   .cue-line {
     align-items: flex-start;
     font-size: 12px;
-    min-height: 36px;
+    min-height: 34px;
     gap: 8px;
-    margin-bottom: 7px;
+    margin-bottom: 2px;
   }
   .cue-line strong {
     font-size: 10px;
@@ -960,7 +1011,15 @@
     margin: 0;
   }
   .phase-buttons button {
-    font-size: 11px;
+    font-size: 10px;
+    height: 54px;
+    flex-direction: column;
+    gap: 0;
+    padding-bottom: 3px;
+  }
+  .phase-buttons img {
+    height: 37px;
+    width: 38px;
   }
   .pick-card {
     left: 12px;
@@ -992,4 +1051,142 @@
   stroke-width: 5;
   paint-order: stroke;
   stroke-linejoin: round;
+}
+.cue-line button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  flex: none;
+  margin-left: auto;
+  font-size: 12px;
+  color: #bbc4c5;
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: #ffffff08;
+}
+.cue-line button span {
+  color: inherit;
+  font-size: inherit;
+}
+.cue-line button[aria-pressed="true"] {
+  background: #bcfa5020;
+  color: var(--accent);
+}
+.pin-field,
+.peel {
+  pointer-events: none;
+}
+.pin-field button {
+  pointer-events: auto;
+}
+.peel .cut-line {
+  position: absolute;
+  top: 6%;
+  height: 85%;
+  width: 1px;
+  background: linear-gradient(transparent, #c1fa55 12% 88%, transparent);
+  box-shadow: 0 0 8px #c1fa5550;
+}
+.cut-line span {
+  position: absolute;
+  top: 78%;
+  display: grid;
+  place-items: center;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  width: 32px;
+  height: 32px;
+  color: #0d1415;
+  background: var(--accent);
+  box-shadow: 0 3px 14px #0005;
+}
+.peel input {
+  position: absolute;
+  top: 72.3%;
+  left: -18px;
+  width: calc(100% + 36px);
+  height: 42px;
+  margin: 0;
+  transform: translateY(-50%);
+  appearance: none;
+  pointer-events: auto;
+  cursor: ew-resize;
+  background: transparent;
+  opacity: 0;
+}
+.peel input::-webkit-slider-thumb {
+  appearance: none;
+  width: 36px;
+  height: 42px;
+}
+.peel input::-moz-range-thumb {
+  width: 36px;
+  height: 42px;
+  border: none;
+}
+.peel:focus-within span {
+  outline: 2px solid white;
+  outline-offset: 3px;
+}
+@container (max-width:760px) {
+  .cue-line button span {
+    display: none;
+  }
+  .phase-buttons img {
+    width: 27px;
+  }
+  .phase-buttons button {
+    font-size: 10px;
+  }
+}
+@container (max-width:610px) {
+  .cue-line button {
+    padding: 6px;
+  }
+  .phase-buttons img {
+    width: 100%;
+  }
+  .peel .cut-line {
+    top: 0;
+    height: 93%;
+  }
+}
+@container (max-width:359px) {
+  .stage-tools .copy-study {
+    display: none;
+  }
+}
+@media (max-height: 750px) and (max-width: 760px) {
+  .movement-app {
+    grid-template-rows: 77px minmax(0, 1fr);
+  }
+  .movement-header {
+    grid-template-rows: 44px 33px;
+  }
+  .movement-grid {
+    grid-template-rows: 63px minmax(0, 1fr);
+  }
+  .exercise-rail button {
+    --thumb: 44px;
+  }
+  .layers button {
+    height: 36px;
+    gap: 1px;
+  }
+  .layers label {
+    height: 34px;
+  }
+  .layers {
+    top: 54%;
+  }
+  .phase-buttons button {
+    height: 44px;
+  }
+  .phase-buttons img {
+    height: 30px;
+  }
+  .movement-title h1 {
+    font-size: 23px;
+  }
 }

@@ -12,7 +12,13 @@ export type PoseCaption = {
   closeUp: boolean;
 } & (
   | { sample: MotionSample; lesson?: never }
-  | { lesson: string; step: readonly [number, string, string]; separated: boolean; sample?: never }
+  | {
+      lesson: string;
+      step: readonly [number, string, string];
+      separated: boolean;
+      cut?: boolean;
+      sample?: never;
+    }
 );
 
 const width = 3840;
@@ -181,7 +187,12 @@ function captionStudy(ctx: CanvasRenderingContext2D, caption: PoseCaption) {
     if (note) paragraph(note.action, y + 95, 43);
   }
   if (!sample) {
-    label(caption.separated ? "EXPLODED VIEW" : "MOVEMENT STUDY", 1440, 36, lime);
+    label(
+      caption.cut ? "MUSCLE & BONE" : caption.separated ? "EXPLODED VIEW" : "MOVEMENT STUDY",
+      1440,
+      36,
+      lime
+    );
     const y = paragraph(caption.lesson, 1540, 82, true);
     paragraph(caption.step[2], y + 100, 46);
     return;

@@ -20,6 +20,7 @@ export type Lesson = {
   family: string;
   seconds: number;
   cover: number;
+  frames: readonly [number, number, number, number];
   focus: readonly Muscle[];
   steps: readonly (readonly [number, string, string])[];
 };
@@ -27,6 +28,7 @@ export type Lesson = {
 export const lessons = [
   {
     id: "swing",
+    frames: [0.19, 0.37, 0.61, 0.82],
     title: "Kettlebell swing",
     family: "Ballistic hinge",
     seconds: 1.8,
@@ -41,6 +43,7 @@ export const lessons = [
   },
   {
     id: "squat",
+    frames: [0, 0.29, 0.48, 0.79],
     title: "Goblet squat",
     family: "Squat",
     seconds: 3.6,
@@ -55,6 +58,7 @@ export const lessons = [
   },
   {
     id: "deadlift",
+    frames: [0, 0.27, 0.51, 0.8],
     title: "Deadlift",
     family: "Hinge",
     seconds: 3.5,
@@ -69,6 +73,7 @@ export const lessons = [
   },
   {
     id: "row",
+    frames: [0, 0.28, 0.49, 0.78],
     title: "Single-arm row",
     family: "Pull",
     seconds: 3,
@@ -83,6 +88,7 @@ export const lessons = [
   },
   {
     id: "press",
+    frames: [0, 0.31, 0.51, 0.8],
     title: "Strict press",
     family: "Vertical push",
     seconds: 3.3,
@@ -97,6 +103,7 @@ export const lessons = [
   },
   {
     id: "split",
+    frames: [0, 0.29, 0.5, 0.78],
     title: "Split squat",
     family: "Single leg",
     seconds: 3.6,
@@ -111,6 +118,7 @@ export const lessons = [
   },
   {
     id: "rdl",
+    frames: [0, 0.28, 0.48, 0.78],
     title: "Romanian deadlift",
     family: "Hinge",
     seconds: 4,
@@ -125,6 +133,7 @@ export const lessons = [
   },
   {
     id: "curl",
+    frames: [0, 0.27, 0.5, 0.78],
     title: "Two-hand curl",
     family: "Elbow flexion",
     seconds: 3.2,
@@ -139,6 +148,7 @@ export const lessons = [
   },
   {
     id: "push",
+    frames: [0.18, 0.34, 0.52, 0.8],
     title: "Push press",
     family: "Leg drive",
     seconds: 2.5,
@@ -153,6 +163,7 @@ export const lessons = [
   },
   {
     id: "march",
+    frames: [0, 0.25, 0.5, 0.75],
     title: "Suitcase march",
     family: "Loaded carry",
     seconds: 3.2,

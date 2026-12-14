@@ -1,10 +1,9 @@
-import { Quaternion, Vector3, MathUtils } from "three";
+import { Matrix4, Quaternion, Vector3, MathUtils } from "three";
 import { aim, solveRig, type BindPose, type Rig } from "./athleteRig";
 import { examples } from "./swingExample";
 import type { MovementId } from "./movements";
 
 const X = new Vector3(1, 0, 0);
-const Y = new Vector3(0, 1, 0);
 const Z = new Vector3(0, 0, 1);
 const rad = Math.PI / 180;
 const pitch = (a: number) => new Quaternion().setFromAxisAngle(X, a * rad);
@@ -137,7 +136,15 @@ function hingeLift(b: BindPose, depth: number, romanian: boolean) {
     : stance(b, depth * 19, depth * 51, depth * 62, 0.255);
   const back = romanian ? -12 : -6;
   for (const side of ["L", "R"] as const)
-    arm(b, r, side, lerp(14, back, depth), lerp(16, back, depth), 0.11, 0.052);
+    arm(
+      b,
+      r,
+      side,
+      lerp(romanian ? 19 : 15, back, depth),
+      lerp(romanian ? 21 : 17, back, depth),
+      0.11,
+      0.052
+    );
   return grip(r);
 }
 
@@ -176,13 +183,13 @@ export function movementRig(b: BindPose, id: MovementId, t: number): Rig {
       return hingeLift(b, depth, true);
     case "curl": {
       const r = stance(b, 0, 0, 0, 0.16);
-      for (const s of ["R", "L"] as const) arm(b, r, s, 14 + 6 * depth, 18 + 115 * depth, 0.135, 0.052);
+      for (const s of ["R", "L"] as const) arm(b, r, s, 17 + 3 * depth, 21 + 112 * depth, 0.135, 0.052);
       return grip(r);
     }
     case "row": {
-      const r = stance(b, 10, 40, 54, 0.225);
+      const r = stance(b, 10, 40, 54, 0.17);
       arm(b, r, "L", -19, -29, 0.205, 0.2);
-      arm(b, r, "R", -46 * depth, 4 + 13 * depth, 0.26, 0.28);
+      arm(b, r, "R", -46 * depth, 4 + 13 * depth, 0.28, 0.365);
       return grip(r, true);
     }
     case "press":
@@ -201,7 +208,16 @@ export function movementRig(b: BindPose, id: MovementId, t: number): Rig {
         lerp(0.17, 0.215, extend)
       );
       grip(r, true);
-      r.handle.rotation = roll(-43).multiply(new Quaternion().setFromAxisAngle(Y, Math.PI / 2));
+      // Keep the iron outside the forearm throughout the press, including
+      // the lateral sweep of the elbow. The handle pivots in the palm.
+      const downArm = delta(r.elbowR.position, r.handle.position).normalize();
+      const outward = X.clone().negate().projectOnPlane(downArm).normalize();
+      const up = downArm
+        .clone()
+        .multiplyScalar(-Math.cos(49 * rad))
+        .addScaledVector(outward, -Math.sin(49 * rad));
+      const bar = downArm.clone().cross(outward).normalize();
+      r.handle.rotation.setFromRotationMatrix(new Matrix4().makeBasis(bar, up, bar.clone().cross(up)));
       return r;
     }
   }

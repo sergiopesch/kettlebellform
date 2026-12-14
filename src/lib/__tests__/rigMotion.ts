@@ -1,3 +1,5 @@
+import { movementRig } from "../movementRig";
+import { lessons } from "../movements";
 import { Line3, Mesh, SphereGeometry, TubeGeometry, Vector3 } from "three";
 import { expect, it } from "vitest";
 import { solveRig, type BindPose } from "../athleteRig";
@@ -7,6 +9,7 @@ import { examples } from "../swingExample";
 // Exercise the same constraints on the surface mesh and the anatomical atlas.
 // The assets have different proportions and rest angles.
 export function checkRigMotion(bind: BindPose) {
+  checkLessonMotion(bind);
   it.each(examples)(
     "preserves planted feet, limb lengths and the side view in rep $number",
     ({ samples }) => {
@@ -95,4 +98,36 @@ export function checkRigMotion(bind: BindPose) {
       expect(peak(delta(acceleration))).toBeLessThan(0.25 * peak(acceleration));
     }
   );
+}
+
+export function checkLessonMotion(bind: BindPose) {
+  it.each(lessons)("checks segment lengths and approximate bell clearance through $id", ({ id }) => {
+    let max = 0,
+      clearance = Infinity;
+    const segment = new Line3(),
+      nearest = new Vector3();
+    for (let f = 0; f <= 100; f++) {
+      const r = movementRig(bind, id, f / 100);
+      const bell = new Vector3(0, -0.203, 0).applyQuaternion(r.handle.rotation).add(r.handle.position);
+      for (const side of ["R", "L"] as const)
+        for (const [a, b] of [
+          ["hip", "knee"],
+          ["knee", "ankle"],
+          ["shoulder", "elbow"],
+          ["elbow", "wrist"]
+        ] as const) {
+          const from = `${a}${side}` as const,
+            to = `${b}${side}` as const;
+          // Conservative centerline check using simplified limb radii.
+          segment.set(r[from].position, r[to].position).closestPointToPoint(bell, true, nearest);
+          clearance = Math.min(clearance, bell.distanceTo(nearest) - 0.115 - (a === "hip" ? 0.08 : 0.04));
+          max = Math.max(
+            max,
+            Math.abs(bind[from].distanceTo(bind[to]) - r[from].position.distanceTo(r[to].position))
+          );
+        }
+    }
+    expect(clearance).toBeGreaterThan(0);
+    expect(max).toBeLessThan(1e-6);
+  });
 }

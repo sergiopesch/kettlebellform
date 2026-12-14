@@ -5,10 +5,19 @@ import { loadStudy } from "./load-study.mjs";
 import { Mesh, SkinnedMesh, Vector3 } from "three";
 
 const [out, frame = "20"] = process.argv.slice(2);
-if (!out || (frame !== "library" && !/^\d+$/.test(frame)))
-  throw new Error("Usage: node scripts/export-study.mjs output.kbs [frame 0–100 or library]");
+if (!out || (frame !== "library" && frame !== "phases" && !/^\d+$/.test(frame)))
+  throw new Error("Usage: node scripts/export-study.mjs output.kbs [frame 0–100, library or phases]");
 const { lessons, movementRig, atlas, createAtlas, examples, kettlebell, solveRig } = await loadStudy();
-if (frame === "library") {
+if (frame === "phases") {
+  for (const lesson of lessons) {
+    for (const [i, t] of lesson.frames.entries()) {
+      await exportPose(out + "/" + lesson.id + "-" + i + ".kbs", movementRig(atlas.bind, lesson.id, t), {
+        time: t * lesson.seconds * 1000,
+        phase: lesson.steps[i][1]
+      });
+    }
+  }
+} else if (frame === "library") {
   for (const lesson of lessons) {
     const rig = movementRig(atlas.bind, lesson.id, lesson.cover);
     await exportPose(out + "/" + lesson.id + ".kbs", rig, {

@@ -8,7 +8,7 @@ KB FORM teaches ten kettlebell movements with a layered 3D anatomy atlas. Scrub 
 
 [Open KB FORM](https://kettlebellform.vercel.app) · [Read the technical audit](docs/AUDIT_REPORT.md) · [Review video compatibility](docs/VIDEO_COMPATIBILITY.md) · [Review voice provenance](docs/VOICE_PACK.md) · [Review the evidence boundary](docs/EVIDENCE_AND_SAFETY.md)
 
-![KB FORM Swing lab with a 3D example swing and hip and knee bend chart](docs/screenshots/swing-lab.jpg)
+![KB FORM Movement lab with a 3D kettlebell swing and four illustrated phases](docs/screenshots/movement-lab.jpg)
 
 Camera frames, video clips and derived landmarks stay in the browser during analysis. This general-wellness prototype cannot establish safety, predict injury or replace a qualified coach.
 
@@ -16,7 +16,7 @@ The full app needs model and runtime assets. The browser or operating system con
 
 ## Movement lab
 
-Open `/` and choose an exercise. Switch between **Body**, **Muscles**, **Bones** and **Explode**. Drag the model or tap a label. **Record form** captures up to 20 seconds without audio. Tap a review cue to inspect that moment, save the clip locally or close to discard it. See the [lessons, camera checks and rendering workflow](docs/movement-lab.md).
+Open `/` and choose an exercise. Tap one of four illustrated phases and loop it. Drag the divider in **Peel** to reveal the skeleton or use **Explode** to separate the muscle surfaces. **Record form** captures up to 20 seconds without audio. Choose a detected rep and tap its cue for a slow-motion review with a joint overlay. Save the clip locally or close to discard it. See the [lessons, camera checks and rendering workflow](docs/movement-lab.md).
 
 ## Swing coaching
 

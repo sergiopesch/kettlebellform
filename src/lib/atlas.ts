@@ -437,6 +437,22 @@ export function createAtlas(atlas: Atlas, ghost: boolean) {
 
     for (const { mesh } of surfaces) mesh.geometry.setDrawRange(0, Infinity);
   }
+  // Only soft tissue is cut away. Share the same world plane with picking
+  // and tiled exports, so a visible bone remains selectable after orbiting.
+  let section: T.Plane | null = null;
+  function reveal(plane: T.Plane | null) {
+    if (section === plane) return;
+    section = plane;
+    const setPlane = (material: T.Material) => {
+      material.clippingPlanes = plane ? [plane] : null;
+      material.clipShadows = true;
+      material.needsUpdate = true;
+    };
+    for (const { kind, mesh } of surfaces) if (kind === "muscles") setPlane(mesh.material);
+    eyes.traverse((obj) => {
+      if (obj instanceof T.Mesh) setPlane(obj.material);
+    });
+  }
   function identify(ray: T.Raycaster, obstruction?: T.Object3D | null) {
     group.updateMatrixWorld();
     const transforms = bones.map((bone, i) =>
@@ -464,7 +480,15 @@ export function createAtlas(atlas: Atlas, ghost: boolean) {
         geometry.setDrawRange(start, count);
       }
     }
-    const hit = hits.sort((a, b) => a.distance - b.distance)[0];
+    const hit = hits
+      .sort((a, b) => a.distance - b.distance)
+      .find(
+        ({ object, point }) =>
+          !section ||
+          !(object instanceof T.Mesh) ||
+          !object.material.clippingPlanes ||
+          section.distanceToPoint(point) >= 0
+      );
     clear();
     if (hit?.face && hit.object instanceof T.SkinnedMesh) {
       picked = { mesh: hit.object, vertex: hit.face.a };
@@ -477,5 +501,5 @@ export function createAtlas(atlas: Atlas, ghost: boolean) {
     group.updateMatrixWorld();
     return picked.mesh.getVertexPosition(picked.vertex, new T.Vector3());
   }
-  return { group, update, identify, clear, anchor, select, landmark, separate };
+  return { group, update, identify, clear, anchor, select, landmark, separate, reveal };
 }

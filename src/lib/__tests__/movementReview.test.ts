@@ -5,8 +5,9 @@ import { gunzipSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
 import { createAtlas, decodeAtlas } from "../atlas";
 import { movementRig } from "../movementRig";
-import { lessons, muscles, type MovementId } from "../movements";
-import { observe, reviewMotion } from "../movementReview";
+import { lessons, muscles, stepAt, type MovementId } from "../movements";
+import { observe, reviewSet } from "../movementReview";
+import { checkLessonMotion } from "./rigMotion";
 import { POSE } from "../landmarks";
 
 const compressed = await readFile(new URL("../../assets/atlas.bin", import.meta.url));
@@ -35,6 +36,10 @@ function project(id: MovementId, t: number, aspect = 16 / 9) {
 const sample = (id: MovementId) =>
   Array.from({ length: 37 }, (_, i) => observe(id, project(id, i / 36), 1600, 900));
 
+function firstFindings(...args: Parameters<typeof reviewSet>) {
+  return reviewSet(...args)[0]?.findings ?? null;
+}
+
 describe("movement lab", () => {
   it("anchors every lesson label and restores the muscle surface after separation", () => {
     const model = createAtlas(atlas, false);
@@ -52,35 +57,53 @@ describe("movement lab", () => {
     model.separate(0);
     expect(get().distanceTo(initial)).toBeLessThan(1e-7);
   });
-  it.each(lessons)("keeps segment lengths through $id", ({ id }) => {
-    let max = 0;
-    for (let f = 0; f <= 100; f++) {
-      const r = movementRig(bind, id, f / 100);
-      for (const side of ["R", "L"] as const)
-        for (const [a, b] of [
-          ["hip", "knee"],
-          ["knee", "ankle"],
-          ["shoulder", "elbow"],
-          ["elbow", "wrist"]
-        ] as const) {
-          const from = `${a}${side}` as const,
-            to = `${b}${side}` as const;
-          max = Math.max(
-            max,
-            Math.abs(bind[from].distanceTo(bind[to]) - r[from].position.distanceTo(r[to].position))
-          );
-        }
-    }
-    expect(max).toBeLessThan(1e-6);
+  checkLessonMotion(bind);
+  it.each(lessons)("places all $id studies inside their matching phase", (lesson) => {
+    lesson.frames.forEach((time, i) => expect(stepAt(lesson, time)).toBe(lesson.steps[i]));
+  });
+  it.each(lessons)("recognizes two complete $id cycles at the recorded sample rate", ({ id, seconds }) => {
+    const samples = Array.from({ length: Math.ceil(seconds * 24) + 1 }, (_, i) => {
+      const time = i / 12;
+      return observe(id, { ...project(id, (time / seconds) % 1), sourceTimestamp: time * 1000 }, 1600, 900);
+    });
+    const reps = reviewSet(id, samples);
+    expect(reps).toHaveLength(2);
+    for (const rep of reps)
+      for (const finding of rep.findings) {
+        expect(finding.time).toBeGreaterThanOrEqual(rep.start);
+        expect(finding.time).toBeLessThanOrEqual(rep.end);
+      }
+  });
+  it("follows the selected side without borrowing missing joints from the far arm", () => {
+    const frame = project("curl", 0.5);
+    frame.landmarks[POSE.rightWrist].visibility = 0;
+    expect(observe("curl", frame, 16, 9, "right")).toBeNull();
+    expect(observe("curl", frame, 16, 9, "left")?.points).toHaveLength(6);
+  });
+  it("retains the second effort when tracking fails during the first", () => {
+    const s = sample("squat");
+    s[18] = null;
+    const reps = reviewSet("squat", s.concat(sample("squat").map((o) => ({ ...o!, time: o!.time + 3100 }))));
+    expect(reps).toHaveLength(1);
+    expect(reps[0].start).toBeGreaterThan(3000);
   });
   it.each(lessons)("checks the $id illustration from the requested camera angle", ({ id }) => {
-    const checks = reviewMotion(id, sample(id));
+    const checks = firstFindings(id, sample(id));
     expect(checks).toHaveLength(2);
     expect(checks!.filter((c) => !c.positive)).toEqual([]);
   });
+  it("keeps the dip from a push press out of an adjacent strict press", () => {
+    const mixed = sample("push").concat(sample("press").map((o) => ({ ...o!, time: o!.time + 3100 })));
+    expect(reviewSet("press", mixed).map((rep) => rep.findings[0].positive)).toEqual([false, true]);
+  });
+  it("rejects a one-frame angle spike in a stationary set", () => {
+    const s = sample("squat");
+    const still = s.map((o, i) => ({ ...s[i === 16 ? 16 : 0]!, time: o!.time }));
+    expect(reviewSet("squat", still)).toEqual([]);
+  });
   it("distinguishes a dip before the press from a strict press", () => {
-    expect(reviewMotion("press", sample("push"))?.[0].positive).toBe(false);
-    expect(reviewMotion("push", sample("press"))?.[0].positive).toBe(false);
+    expect(firstFindings("press", sample("push"))?.[0].positive).toBe(false);
+    expect(firstFindings("push", sample("press"))?.[0].positive).toBe(false);
   });
   it("rejects uncertain joints, offscreen poses, wrong views and more than one person", () => {
     const f = project("squat", 0.5);
@@ -100,21 +123,21 @@ describe("movement lab", () => {
   });
   it("does not combine incomplete reps across dropouts or infer form from static footage", () => {
     const s = sample("squat");
-    expect(reviewMotion("squat", s.slice(0, 20))).toBeNull();
+    expect(firstFindings("squat", s.slice(0, 20))).toBeNull();
     expect(
-      reviewMotion(
+      firstFindings(
         "squat",
         s.map((o) => ({ ...s[0]!, time: o!.time }))
       )
     ).toBeNull();
     expect(
-      reviewMotion(
+      firstFindings(
         "squat",
         s.map((o, i) => (i === 18 ? null : o))
       )
     ).toBeNull();
     expect(
-      reviewMotion(
+      firstFindings(
         "squat",
         s.map((o, i) => ({ ...o!, time: o!.time + (i > 17 ? 500 : 0) }))
       )

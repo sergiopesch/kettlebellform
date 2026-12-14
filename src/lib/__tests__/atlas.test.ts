@@ -2,7 +2,7 @@
 // @vitest-environment node
 import { readFile } from "node:fs/promises";
 import { gunzipSync } from "node:zlib";
-import { Box3, MeshStandardMaterial, Raycaster, SkinnedMesh, Triangle, Vector3 } from "three";
+import { Box3, MeshStandardMaterial, Plane, Raycaster, SkinnedMesh, Triangle, Vector3 } from "three";
 import { describe, expect, it } from "vitest";
 import { createAtlas, decodeAtlas } from "../atlas";
 import { solveRig } from "../athleteRig";
@@ -201,5 +201,17 @@ describe("packed musculoskeletal atlas", () => {
     expect(model.anchor()!.distanceTo(anchor)).toBeGreaterThan(0.02);
     model.clear();
     expect(model.anchor()).toBeUndefined();
+
+    // Move outside the thigh. Peeling back the overlying muscle should
+    // change what this same ray selects and be completely reversible.
+    model.update(rig, true, 0);
+    ray.ray.origin.addScaledVector(ray.ray.direction, -0.16);
+    const surface = model.identify(ray);
+    expect(surface).toBeTruthy();
+    expect(surface).not.toBe("Femur · Left");
+    model.reveal(new Plane(new Vector3(1, 0, 0), -2));
+    expect(model.identify(ray)).toBe("Femur · Left");
+    model.reveal(null);
+    expect(model.identify(ray)).toBe(surface);
   });
 });

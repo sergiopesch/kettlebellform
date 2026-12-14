@@ -15,7 +15,8 @@ export function observe(
   id: MovementId,
   frame: Pick<PoseWorkerResultMessage, "landmarks" | "poseCount" | "sourceTimestamp">,
   width: number,
-  height: number
+  height: number,
+  side: "right" | "left" = "right"
 ) {
   const { landmarks: points, poseCount, sourceTimestamp: time } = frame;
   if (!points || poseCount !== 1 || !(width > 0 && height > 0) || !Number.isFinite(time)) return null;
@@ -25,15 +26,20 @@ export function observe(
       ? { x: p.x * width, y: p.y * height }
       : null;
   };
-  const shoulder = pixel(POSE.rightShoulder),
-    hip = pixel(POSE.rightHip),
-    knee = pixel(POSE.rightKnee),
-    ankle = pixel(POSE.rightAnkle);
-  const left = pixel(POSE.leftShoulder),
-    other = pixel(POSE.leftAnkle);
+  const near = id === "march" ? "right" : side;
+  const shoulder = pixel(POSE[`${near}Shoulder`]),
+    hip = pixel(POSE[`${near}Hip`]),
+    knee = pixel(POSE[`${near}Knee`]),
+    ankle = pixel(POSE[`${near}Ankle`]);
+  const far = pixel(near === "right" ? POSE.leftShoulder : POSE.rightShoulder);
+  const trace = (...joints: Pixel[]) => joints.map((p) => [p.x / width, p.y / height] as const);
   if (!shoulder || !hip || !knee || !ankle) return null;
   const scale = distance(shoulder, hip);
-  if (scale < 0.105 * height || Math.min(distance(hip, knee), distance(knee, ankle)) < 0.2 * scale)
+  if (
+    scale < 0.105 * height ||
+    distance(knee, ankle) < 0.2 * scale ||
+    distance(hip, knee) < (id === "march" ? 0.04 : 0.2) * scale
+  )
     return null;
   const base = {
     time,
@@ -42,22 +48,27 @@ export function observe(
     knee: bend(hip, knee, ankle)
   };
   if (id === "march") {
-    if (!left || !other || Math.abs(left.x - shoulder.x) < 0.42 * scale) return null;
+    const other = pixel(POSE.leftAnkle),
+      leftKnee = pixel(POSE.leftKnee),
+      leftHip = pixel(POSE.leftHip);
+    if (!far || !other || !leftKnee || !leftHip || Math.abs(far.x - shoulder.x) < 0.42 * scale) return null;
     return {
       ...base,
       elbow: 0,
       reach: 0,
+      points: trace(ankle, knee, hip, shoulder, far, leftHip, leftKnee, other),
       step: (ankle.y - other.y) / scale,
-      tilt: Math.asin(Math.abs(left.y - shoulder.y) / distance(left, shoulder)) * degrees
+      tilt: Math.asin(Math.abs(far.y - shoulder.y) / distance(far, shoulder)) * degrees
     };
   }
-  if (left && Math.abs(left.x - shoulder.x) > 0.46 * scale) return null;
-  const wrist = pixel(POSE.rightWrist),
-    elbow = pixel(POSE.rightElbow);
+  if (far && Math.abs(far.x - shoulder.x) > 0.46 * scale) return null;
+  const wrist = pixel(POSE[`${near}Wrist`]),
+    elbow = pixel(POSE[`${near}Elbow`]);
   if (!wrist || !elbow || Math.min(distance(shoulder, elbow), distance(elbow, wrist)) < 0.12 * scale)
     return null;
   return {
     ...base,
+    points: trace(ankle, knee, hip, shoulder, elbow, wrist),
     elbow: bend(shoulder, elbow, wrist),
     reach: (shoulder.y - wrist.y) / scale,
     step: 0,
@@ -65,65 +76,30 @@ export function observe(
   };
 }
 export type Observation = NonNullable<ReturnType<typeof observe>>;
-type Signal = Exclude<keyof Observation, "time">;
+type Signal = Exclude<keyof Observation, "time" | "points">;
 export type Finding = { positive: boolean; cue: string; time: number };
 const quantile = (frames: Observation[], key: Signal, q: number) => {
   const sorted = [...frames].sort((a, b) => a[key] - b[key]);
   return sorted[Math.round(q * (sorted.length - 1))];
 };
 
-// Use a single uninterrupted effort and require a return on both sides of a
-// sustained excursion. Ignore isolated tracking spikes and pauses before setup.
-function assess(id: MovementId, frames: Observation[]): Finding[] | null {
-  if (frames.length < 9 || frames.at(-1)!.time - frames[0].time < 950) return null;
+export type Effort = { start: number; end: number; findings: Finding[] };
+
+function assess(
+  id: MovementId,
+  cycle: Observation[],
+  peak: Observation,
+  end: Observation,
+  drive: Observation[]
+): Finding[] | null {
   const checks: Finding[] = [];
   function check(positive: boolean, at: Observation, yes: string, no: string) {
     checks.push({ positive, cue: positive ? yes : no, time: at.time });
   }
-  // Bound tails to two samples so walking into frame and standing still
-  // before one rep do not crowd out the actual movement.
-  const tail = Math.min(0.1, 1 / (frames.length - 1));
-  const sample = (key: Signal, q: number) => quantile(frames, key, q === 0.1 ? tail : 1 - tail);
-  if (id === "march") {
-    const left = sample("step", 0.9),
-      right = sample("step", 0.1);
-    if (left.step < 0.2 || right.step > -0.2 || Math.abs(left.time - right.time) < 350) return null;
-    const tilt = sample("tilt", 0.9);
-    check(true, right, "Both feet took turns lifting.", "");
-    check(
-      tilt.tilt < 11,
-      tilt,
-      "Shoulders stayed close to level.",
-      "Try a smaller step and keep your shoulders level."
-    );
-    return checks;
-  }
+  const lean = quantile(cycle, "lean", 0.9);
   const squat = id === "squat" || id === "split",
     press = id === "press" || id === "push",
     pull = id === "row" || id === "curl";
-  const key = squat ? "knee" : press || id === "swing" ? "reach" : pull ? "elbow" : "hip";
-  const range = sample(key, 0.9)[key] - sample(key, 0.1)[key];
-  if (range < (press || id === "swing" ? 0.5 : 30)) return null;
-  // The deadlift starts bent over the bell, so extension is its peak.
-  const sign = id === "deadlift" ? -1 : 1;
-  const value = (o: Observation) => sign * o[key];
-  const low = value(sample(key, sign === 1 ? 0.1 : 0.9));
-  const rest = (o: Observation) => value(o) < low + 0.35 * range;
-  const high = (o: Observation) => value(o) > low + 0.72 * range;
-  const start = frames.findIndex(rest);
-  const top = frames.findIndex((o, i) => i > start && high(o) && frames[i + 1] && high(frames[i + 1]));
-  if (top < 0) return null;
-  const returned = frames.findIndex((o, i) => i > top && rest(o) && frames[i + 1] && rest(frames[i + 1]));
-  if (returned < 0) return null;
-  let first = top;
-  while (first > start && !rest(frames[first])) first--;
-  const cycle = frames.slice(Math.max(start, first - 2), returned + 2);
-  if (cycle.length < 7 || cycle.at(-1)!.time - cycle[0].time < 550) return null;
-  const peak = quantile(cycle.filter(high), key, 0.5);
-  // Wait for the return to settle. A threshold crossing is often still mid-rise.
-  const recovery = frames.slice(returned).filter((o) => o.time <= frames[returned].time + 500 && rest(o));
-  const end = quantile(recovery, key, sign === 1 ? 0.2 : 0.8);
-  const lean = quantile(cycle, "lean", 0.9);
   if (squat) {
     if (peak.knee < 45 || peak.hip < 25 || peak.reach < -0.85) return null;
     check(
@@ -140,7 +116,7 @@ function assess(id: MovementId, frames: Observation[]): Finding[] | null {
     );
   } else if (press) {
     if (peak.reach < 0.56) return null;
-    const drive = frames.slice(start, frames.indexOf(peak)).filter((o) => o.time >= peak.time - 1500);
+    drive = drive.filter((o) => o.time >= peak.time - 1500);
     if (drive.length < 3) return null;
     const dip = quantile(drive, "knee", 0.9);
     const still = quantile(cycle, "knee", 0.1);
@@ -180,7 +156,7 @@ function assess(id: MovementId, frames: Observation[]): Finding[] | null {
       "Lower slowly toward a comfortable long-arm position."
     );
   } else if (id === "swing") {
-    const backswing = frames.slice(start, top).filter((o) => o.time >= frames[top].time - 1600);
+    const backswing = drive.filter((o) => o.time >= peak.time - 1600);
     if (backswing.length < 3) return null;
     const hinge = quantile(backswing, "hip", 0.9);
     if (peak.reach < -0.52 || hinge.hip < 35) return null;
@@ -224,19 +200,119 @@ function assess(id: MovementId, frames: Observation[]): Finding[] | null {
   return checks;
 }
 
-export function reviewMotion(id: MovementId, observations: (Observation | null)[]) {
-  const runs: Observation[][] = [];
+// Two consecutive samples at each end filter single-frame spikes. Never
+// carry evidence across a gap, or use another repetition's dip or hinge.
+function sustained(frames: Observation[], from: number, predicate: (o: Observation) => boolean) {
+  for (let i = from; i < frames.length - 1; i++) {
+    if (predicate(frames[i]) && predicate(frames[i + 1])) return i;
+  }
+  return -1;
+}
+
+function marchPairs(frames: Observation[]) {
+  const pairs: Effort[] = [];
+  const rest = (o: Observation) => Math.abs(o.step) < 0.14;
+  let from = frames.findIndex(rest);
+  while (from >= 0) {
+    const first = sustained(frames, from, (o) => Math.abs(o.step) > 0.2);
+    if (first < 0) break;
+    const other = sustained(frames, first + 2, (o) => o.step * Math.sign(frames[first].step) < -0.2);
+    if (other < 0) break;
+    const end = frames.findIndex((o, i) => i > other + 1 && rest(o));
+    if (end < 0) break;
+    const pair = frames.slice(from, end + 1);
+    if (
+      frames[other].time - frames[first].time >= 350 &&
+      pair.length >= 9 &&
+      frames[end].time - frames[from].time >= 950
+    ) {
+      const tilt = quantile(pair, "tilt", 0.9);
+      const level = tilt.tilt < 11;
+      pairs.push({
+        start: frames[from].time,
+        end: frames[end].time,
+        findings: [
+          { positive: true, cue: "Both feet took turns lifting.", time: frames[other].time },
+          {
+            positive: level,
+            cue: level
+              ? "Shoulders stayed close to level."
+              : "Try a smaller step and keep your shoulders level.",
+            time: tilt.time
+          }
+        ]
+      });
+    }
+    from = end;
+  }
+  return pairs;
+}
+
+function efforts(id: MovementId, frames: Observation[]): Effort[] {
+  if (frames.length < 9 || frames.at(-1)!.time - frames[0].time < 950) return [];
+  if (id === "march") return marchPairs(frames);
+  const key =
+    id === "squat" || id === "split"
+      ? "knee"
+      : id === "push" || id === "press" || id === "swing"
+        ? "reach"
+        : id === "curl" || id === "row"
+          ? "elbow"
+          : "hip";
+  const sign = id === "deadlift" ? -1 : 1;
+  const value = (o: Observation) => sign * o[key];
+  const ordered = frames.map(value).sort((a, b) => a - b);
+  const low = ordered[1],
+    range = ordered.at(-2)! - low;
+  if (range < (key === "reach" ? 0.5 : 30)) return [];
+  const rest = (o: Observation) => value(o) < low + 0.35 * range;
+  const high = (o: Observation) => value(o) > low + 0.72 * range;
+  const reps: Effort[] = [];
+  let start = sustained(frames, 0, rest);
+  while (start >= 0) {
+    const top = sustained(frames, start + 2, high);
+    if (top < 0) break;
+    const returned = sustained(frames, top + 2, rest);
+    if (returned < 0) break;
+    let first = top;
+    while (first > start && !rest(frames[first])) first--;
+    // Include the lead-in for ballistic lifts, but skip time waiting in the rack.
+    const lead = id === "swing" || id === "push" || id === "press" ? 1250 : 300;
+    let begin = first;
+    while (begin > start && frames[first].time - frames[begin - 1].time <= lead) begin--;
+    let last = returned + 1;
+    while (
+      last + 1 < frames.length &&
+      frames[last + 1].time - frames[returned].time <= 500 &&
+      rest(frames[last + 1])
+    )
+      last++;
+    const cycle = frames.slice(begin, last + 1);
+    if (
+      cycle.length >= 9 &&
+      frames[last].time - frames[begin].time >= 950 &&
+      frames[returned].time - frames[first].time >= 350
+    ) {
+      const peak = quantile(frames.slice(top, returned).filter(high), key, 0.5);
+      const end = quantile(frames.slice(returned, last + 1), key, sign === 1 ? 0.2 : 0.8);
+      const findings = assess(id, cycle, peak, end, frames.slice(begin, frames.indexOf(peak)));
+      if (findings) reps.push({ start: frames[begin].time, end: frames[last].time, findings });
+    }
+    start = returned;
+  }
+  return reps;
+}
+
+export function reviewSet(id: MovementId, observations: (Observation | null)[]) {
+  const reps: Effort[] = [];
   let current: Observation[] = [];
   for (const o of observations) {
     const last = current.at(-1);
-    if (!o || (last && (o.time - last.time > 450 || o.time <= last.time))) current = [];
-    if (!o) continue;
-    if (!current.length) runs.push(current);
-    current.push(o);
+    if (!o || (last && (o.time - last.time > 450 || o.time <= last.time))) {
+      reps.push(...efforts(id, current));
+      current = [];
+    }
+    if (o) current.push(o);
   }
-  for (const run of runs.sort((a, b) => b.length - a.length)) {
-    const result = assess(id, run);
-    if (result) return result;
-  }
-  return null;
+  return reps.concat(efforts(id, current));
 }

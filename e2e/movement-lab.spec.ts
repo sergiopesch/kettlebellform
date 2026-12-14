@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 
 test("exercise selection, playback, separation and structure inspection", async ({ page, browserName }) => {
   test.skip(browserName !== "chromium", "WebGL2 fixture");
-  test.setTimeout(65000);
+  test.setTimeout(85000);
   await page.goto("/");
   await expect(page).toHaveTitle(/KB FORM/);
   await expect(page.getByLabel("Interactive 3D exercise")).toHaveAttribute("data-ready", "true", {
@@ -18,6 +18,11 @@ test("exercise selection, playback, separation and structure inspection", async 
   await button("Close structure").click();
   await button("Bones").click();
   await expect(button("Bones")).toHaveAttribute("aria-pressed", "true");
+  await button("Peel").click();
+  const reveal = page.getByLabel("Reveal skeleton");
+  await expect(reveal).toHaveValue("0.5");
+  await reveal.press("ArrowRight");
+  await expect(reveal).toHaveValue("0.505");
   await button("Explode").click();
   await page.getByLabel("Muscle separation").press("End");
   await expect(page.getByLabel("Muscle separation")).toHaveValue("1");
@@ -63,10 +68,17 @@ test("local recording releases camera, saves silent video and withholds unsuppor
   await page.getByRole("link", { name: "Save clip" }).click();
   expect((await download).suggestedFilename()).toMatch(/^KB-FORM-press\.(webm|mp4)$/);
   await button("Record again").click();
+  await page.getByRole("button", { name: /^left$/i }).click();
+  await expect(page.getByRole("dialog")).toContainText("Left side closest");
+  await page.getByRole("button", { name: /5s timer/i }).click();
+  await button("Enable camera").click();
+  await button("Start recording").click();
+  await button("Cancel").click();
+  expect(await camera.evaluate((c) => c.tracks[1].readyState)).toBe("ended");
   await button("Enable camera").click();
   await expect(button("Start recording")).toBeVisible();
   await page.evaluate(() => window.dispatchEvent(new Event("pagehide")));
-  await expect.poll(() => camera.evaluate((c) => c.tracks[1].readyState)).toBe("ended");
+  await expect.poll(() => camera.evaluate((c) => c.tracks[2].readyState)).toBe("ended");
   await button("Close recorder").click();
   await camera.evaluate((c) => window.clearInterval(c.timer));
 });
@@ -109,7 +121,7 @@ test("seeks the recorded clip to an observed improvement", async ({ page, browse
    if(data.type==="initialize")return self.postMessage({type:"ready"});
    data.frame.close();
    const {jobId, sourceTimestamp:t}=data;
-   const a=.7+1.3*Math.sin(Math.PI*Math.min(t/1900,1))**2;
+   const a=.7+1.3*Math.sin(Math.PI*Math.min((t%2300)/1900,1))**2;
    const landmarks=Array(33).fill(null);
    const point=(x,y)=>({x,y,visibility:1});
    landmarks[11]=landmarks[12]=point(.5,.24);
@@ -118,7 +130,7 @@ test("seeks the recorded clip to an observed improvement", async ({ page, browse
    landmarks[24]=point(.5,.52);
    landmarks[26]=point(.5,.7);
    landmarks[28]=point(.5,.9);
-   self.postMessage({type:"result",jobId,sourceTimestamp:t,poseCount:1,landmarks});
+   self.postMessage({type:"result",jobId,engineTimestamp:data.engineTimestamp,sourceTimestamp:t,poseCount:1,landmarks});
  };`
     })
   );
@@ -129,7 +141,7 @@ test("seeks the recorded clip to an observed improvement", async ({ page, browse
   await click("Enable camera");
   await expect(page.getByText("Tracking motion")).toBeVisible();
   await click("Start recording");
-  await expect(page.getByText(/REC [3-9]/)).toBeVisible();
+  await expect(page.getByText(/REC [5-9]/)).toBeVisible();
   await click("Stop recording");
   await expect(page.getByText("Keep", { exact: true })).toBeVisible();
   const focus = page.getByRole("button", { name: /Try next/ });
@@ -138,6 +150,47 @@ test("seeks the recorded clip to an observed improvement", async ({ page, browse
   await expect.poll(() => replay.evaluate((v) => (v as HTMLVideoElement).readyState)).toBeGreaterThan(0);
   await focus.click();
   await expect.poll(() => replay.evaluate((v) => (v as HTMLVideoElement).currentTime)).toBeGreaterThan(1);
+  await click("Rep 2");
+  await expect.poll(() => replay.evaluate((v) => (v as HTMLVideoElement).currentTime)).toBeGreaterThan(2.3);
+  await expect(page.locator(".review-trace")).toBeVisible();
+  await click("Pose overlay");
+  await expect(page.locator(".review-trace")).toHaveCount(0);
+  await click("Half-speed replay");
+  expect(await replay.evaluate((v) => (v as HTMLVideoElement).playbackRate)).toBe(0.5);
+  await page.getByLabel("Seek recorded movement").press("Home");
+  await expect.poll(() => replay.evaluate((v) => (v as HTMLVideoElement).currentTime)).toBe(0);
   await click("Close recorder");
   await camera.evaluate((c) => window.clearInterval(c.timer));
+});
+
+test("plays and loops illustrated phases without WebGL and shares the selected moment", async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(window, "WebGL2RenderingContext", { value: undefined });
+    Object.defineProperty(navigator, "clipboard", {
+      value: {
+        writeText: async (url: string) => {
+          document.body.dataset.copied = url;
+        }
+      }
+    });
+  });
+  await page.goto("/?exercise=squat&layer=peel&at=0.29");
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  await expect(page.getByText(/Four-phase playback/)).toBeVisible();
+  await expect(button("Lower")).toHaveAttribute("aria-pressed", "true");
+  await button("Pause").click();
+  await expect(page.locator(".cover-fallback img")).toHaveAttribute("alt", "Goblet squat · Pause");
+  await expect
+    .poll(() => page.locator(".cover-fallback img").evaluate((img) => (img as HTMLImageElement).naturalWidth))
+    .toBe(384);
+  await button("Copy exercise link").click();
+  await expect(page.locator("body")).toHaveAttribute("data-copied", /exercise=squat&layer=peel&at=0.48$/);
+  await button("Loop current phase").click();
+  await button("Play movement").click();
+  const scrub = page.getByLabel("Scrub movement");
+  await expect.poll(async () => Number(await scrub.inputValue())).toBeLessThan(0.48);
+  await button("Pause movement").click();
+  await expect(button("Pause")).toHaveAttribute("aria-pressed", "true");
+  await button("Next exercise").click();
+  await expect(button("Loop current phase")).toHaveAttribute("aria-pressed", "false");
 });

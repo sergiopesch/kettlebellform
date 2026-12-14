@@ -1,11 +1,11 @@
 import { useLayoutEffect, useEffect, useRef, useState } from "react";
-import { Camera, Check, Download, RotateCcw, Square, Target, X } from "lucide-react";
+import { Camera, Timer, Square, X } from "lucide-react";
 import type { Movement } from "../lib/movements";
-import { observe, reviewMotion, type Finding, type Observation } from "../lib/movementReview";
+import { observe, reviewSet, type Observation } from "../lib/movementReview";
 import type { PoseWorkerResponse, PoseWorkerRequest } from "../workers/poseProtocol";
 import "./Practice.css";
 
-type Clip = { url: string; extension: string; findings: Finding[] | null };
+import { FormReplay, PoseTrace, type Clip } from "./FormReplay";
 type Props = { movement: Movement; onClose: () => void };
 const limit = 20;
 const release = (stream: MediaStream) => stream.getTracks().forEach((t) => t.stop());
@@ -13,7 +13,7 @@ const release = (stream: MediaStream) => stream.getTracks().forEach((t) => t.sto
 export default function Practice({ movement, onClose }: Props) {
   const modal = useRef<HTMLDialogElement>(null);
   const [clip, setClip] = useState<Clip | null>(null);
-  const replay = useRef<HTMLVideoElement>(null);
+
   useLayoutEffect(() => {
     const dialog = modal.current!;
     dialog.showModal();
@@ -37,44 +37,7 @@ export default function Practice({ movement, onClose }: Props) {
         </button>
       </header>
       {clip ? (
-        <>
-          <video aria-label="Recorded exercise" ref={replay} src={clip.url} controls muted playsInline />
-          {clip.findings ? (
-            <div className="practice-results">
-              {clip.findings.map(({ cue, time, positive }) => (
-                <button
-                  key={cue}
-                  onClick={() => {
-                    const v = replay.current!;
-                    v.pause();
-                    v.currentTime = time / 1000;
-                  }}
-                >
-                  {positive ? <Check /> : <Target />}
-                  <span>
-                    <strong>{positive ? "Keep" : "Try next"}</strong>
-                    {cue}
-                  </span>
-                  <time>{(time / 1000).toFixed(1)}s</time>
-                </button>
-              ))}
-            </div>
-          ) : (
-            <p role="status">
-              No clear movement to assess. Keep one person in frame and show a full rep from start to return.
-            </p>
-          )}
-          <footer>
-            <button className="record-action" onClick={() => setClip(null)}>
-              <RotateCcw /> Record again
-            </button>
-            <a download={"KB-FORM-" + movement.id + "." + clip.extension} href={clip.url}>
-              <Download />
-              Save clip
-            </a>
-          </footer>
-          <p>2D estimates only. Load, pain and injury risk can’t be assessed.</p>
-        </>
+        <FormReplay movement={movement} clip={clip} onRetake={() => setClip(null)} />
       ) : (
         <Capture movement={movement} onClip={setClip} />
       )}
@@ -82,16 +45,22 @@ export default function Practice({ movement, onClose }: Props) {
   );
 }
 
-type Status = "idle" | "opening" | "preview" | "recording" | "finishing";
+type Status = "idle" | "opening" | "preview" | "countdown" | "recording" | "finishing";
 function Capture({ movement, onClip }: { movement: Movement; onClip: (clip: Clip) => void }) {
   const video = useRef<HTMLVideoElement>(null);
   const [status, setStatus] = useState<Status>("idle");
   const [error, setError] = useState("");
   const [seconds, setSeconds] = useState(0);
+  const [side, setSide] = useState<"left" | "right">("right");
+  const [delay, setDelay] = useState(false);
+  const [pose, setPose] = useState<Observation | null>(null);
+  const [ratio, setRatio] = useState(16 / 9);
   const [tracking, setTracking] = useState("");
   const control = useRef<{ start: () => void; stop: () => void; dispose: () => void } | null>(null);
   const framing =
-    movement.id === "march" ? "Face the camera. Show both feet." : "Side view. Right side closest to camera.";
+    movement.id === "march"
+      ? "Face the camera. Show both feet."
+      : "Side view. " + (side === "left" ? "Left" : "Right") + " side closest to camera.";
   useEffect(() => {
     const hide = () => {
       if (document.hidden) control.current?.stop();
@@ -107,10 +76,15 @@ function Capture({ movement, onClip }: { movement: Movement; onClip: (clip: Clip
   }, []);
   async function enable() {
     const preview = video.current!;
+    if (control.current) return;
+    setPose(null);
+    setTracking("");
     setStatus("opening");
     setError("");
     setSeconds(0);
     let stream: MediaStream | undefined, worker: Worker | undefined, recorder: MediaRecorder | undefined;
+    let duration = 0,
+      videoOnly = false;
     let disposed = false,
       busy = false,
       started: number | undefined,
@@ -118,11 +92,13 @@ function Capture({ movement, onClip }: { movement: Movement; onClip: (clip: Clip
       frameId = 0;
     let timer = 0,
       pump = 0,
+      stale = 0,
       timeout = 0;
-    const frames: (Observation | null)[] = [],
+    const frames: Clip["frames"] = [],
       chunks: Blob[] = [];
     function releaseDevices() {
       window.clearInterval(pump);
+      window.clearTimeout(stale);
       window.clearInterval(timer);
       window.clearTimeout(timeout);
       worker?.terminate();
@@ -148,6 +124,7 @@ function Capture({ movement, onClip }: { movement: Movement; onClip: (clip: Clip
         fail("Camera paused. Enable it to try again.");
         return;
       }
+      duration = performance.now() - started!;
       setStatus("finishing");
       recorder.stop();
       releaseDevices();
@@ -155,9 +132,12 @@ function Capture({ movement, onClip }: { movement: Movement; onClip: (clip: Clip
     function unavailable() {
       if (disposed || !worker) return;
       window.clearInterval(pump);
+      window.clearTimeout(stale);
       window.clearTimeout(timeout);
       worker.terminate();
       worker = undefined;
+      videoOnly = true;
+      setPose(null);
       setTracking("Tracking unavailable · Video only");
     }
     async function sample() {
@@ -165,6 +145,7 @@ function Capture({ movement, onClip }: { movement: Movement; onClip: (clip: Clip
       lastTime = preview.currentTime;
       window.clearTimeout(timeout);
       busy = true;
+      timeout = window.setTimeout(unavailable, 4000);
       const now = performance.now(),
         origin = started;
       try {
@@ -186,7 +167,6 @@ function Capture({ movement, onClip }: { movement: Movement; onClip: (clip: Clip
           } satisfies PoseWorkerRequest,
           [frame]
         );
-        timeout = window.setTimeout(unavailable, 4000);
       } catch {
         unavailable();
       }
@@ -208,18 +188,29 @@ function Capture({ movement, onClip }: { movement: Movement; onClip: (clip: Clip
             return;
           }
           busy = false;
-          const o = observe(movement.id, data, preview.videoWidth, preview.videoHeight);
-          if (data.jobId === 2) frames.push(o);
+          const o =
+            performance.now() - data.engineTimestamp > 500
+              ? null
+              : observe(movement.id, data, preview.videoWidth, preview.videoHeight, side);
+          setPose(o);
+          if (preview.videoHeight) setRatio(preview.videoWidth / preview.videoHeight);
+          if (data.jobId === 2) frames.push({ time: data.sourceTimestamp, pose: o });
           setTracking(o ? "Tracking motion" : data.poseCount > 1 ? "One person only" : "Check framing");
-          timeout = window.setTimeout(() => {
-            if (worker) setTracking("Check camera");
-          }, 800);
+          window.clearTimeout(stale);
+          stale = window.setTimeout(() => {
+            if (worker) {
+              setPose(null);
+              setTracking("Check camera");
+            }
+          }, 500);
         };
         worker.postMessage({ type: "initialize", preferCpu: true } satisfies PoseWorkerRequest);
         timeout = window.setTimeout(unavailable, 15000);
       } catch {
         worker?.terminate();
         worker = undefined;
+        videoOnly = true;
+        setPose(null);
         setTracking("Tracking unavailable · Video only");
       }
     }
@@ -245,7 +236,15 @@ function Capture({ movement, onClip }: { movement: Movement; onClip: (clip: Clip
           onClip({
             url: URL.createObjectURL(new Blob(chunks, { type })),
             extension: type.includes("mp4") ? "mp4" : "webm",
-            findings: reviewMotion(movement.id, frames)
+            efforts: videoOnly
+              ? []
+              : reviewSet(
+                  movement.id,
+                  frames.map((f) => f.pose)
+                ),
+            frames: videoOnly ? [] : frames,
+            duration: Math.max(1, duration || performance.now() - started!),
+            videoOnly
           });
         };
         recorder.start();
@@ -260,7 +259,26 @@ function Capture({ movement, onClip }: { movement: Movement; onClip: (clip: Clip
         fail("Recording is unavailable in this browser.");
       }
     }
-    control.current = { start, stop, dispose };
+    function prepare() {
+      if (!delay) {
+        start();
+        return;
+      }
+      setStatus("countdown");
+      setSeconds(5);
+      const deadline = performance.now() + 5000;
+      timer = window.setInterval(() => {
+        const left = Math.ceil((deadline - performance.now()) / 1000);
+        if (left > 0) {
+          setSeconds(left);
+          return;
+        }
+        window.clearInterval(timer);
+        setSeconds(0);
+        start();
+      }, 100);
+    }
+    control.current = { start: prepare, stop, dispose };
     if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
       fail("Camera recording needs HTTPS or localhost and a compatible browser.");
       return;
@@ -277,6 +295,7 @@ function Capture({ movement, onClip }: { movement: Movement; onClip: (clip: Clip
       stream.getVideoTracks()[0].onended = stop;
       preview.srcObject = stream;
       await preview.play();
+      if (preview.videoHeight) setRatio(preview.videoWidth / preview.videoHeight);
       if (disposed) return;
       setStatus("preview");
       track();
@@ -287,10 +306,33 @@ function Capture({ movement, onClip }: { movement: Movement; onClip: (clip: Clip
   const active = status === "recording";
   return (
     <>
-      <p>{framing} Keep your whole body in view. Show one full rep.</p>
-      <div className="practice-live" hidden={status === "idle" || status === "opening"}>
+      <p>{framing} Keep your whole body in view.</p>
+      {status === "idle" && (
+        <div className="camera-options">
+          {movement.id !== "march" && (
+            <div role="group" aria-label="Working side">
+              {(["left", "right"] as const).map((s) => (
+                <button key={s} aria-pressed={s === side} onClick={() => setSide(s)}>
+                  {s}
+                </button>
+              ))}
+            </div>
+          )}
+          <button aria-pressed={delay} onClick={() => setDelay(!delay)}>
+            <Timer size={15} />
+            5s timer
+          </button>
+        </div>
+      )}
+      <div
+        className="practice-live review-image"
+        style={{ width: "min(100%, " + ratio * 44 + "dvh)" }}
+        hidden={status === "idle" || status === "opening"}
+      >
         <video ref={video} muted playsInline aria-label="Live preview" />
+        <PoseTrace pose={pose} />
         <span>{tracking}</span>
+        {status === "countdown" && <b className="countdown">{seconds}</b>}
         {active && <strong>● REC {seconds}s</strong>}
       </div>
       {error && <p role="alert">{error}</p>}
@@ -299,6 +341,16 @@ function Capture({ movement, onClip }: { movement: Movement; onClip: (clip: Clip
           <button className="record-action" disabled={status === "opening"} onClick={enable}>
             <Camera />
             {status === "opening" ? "Opening…" : "Enable camera"}
+          </button>
+        ) : status === "countdown" ? (
+          <button
+            className="record-action"
+            onClick={() => {
+              control.current?.dispose();
+              setStatus("idle");
+            }}
+          >
+            Cancel
           </button>
         ) : active ? (
           <button className="record-action" onClick={() => control.current?.stop()}>

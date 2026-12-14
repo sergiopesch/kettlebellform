@@ -29,6 +29,10 @@ import {
   Plus,
   Rotate3d,
   RotateCcw,
+  Repeat1,
+  Columns2,
+  Link2,
+  GripVertical,
   Route,
   ScanLine,
   UserRound,
@@ -42,6 +46,8 @@ import { AtlasFinder } from "./AtlasFinder";
 import "./MovementLab.css";
 
 const covers = import.meta.glob<string>("../assets/moves/*.webp", { eager: true, import: "default" });
+const studies = import.meta.glob<string>("../assets/phases/*.webp", { eager: true, import: "default" });
+const study = (id: string, i: number) => studies["../assets/phases/" + id + "-" + i + ".webp"];
 const cover = (lesson: Movement) => covers["../assets/moves/" + lesson.id + ".webp"];
 const pad = (value: number) => String(value).padStart(2, "0");
 const views = { Front: 0, "¾": -1.03, Side: -Math.PI / 2, Back: Math.PI };
@@ -50,6 +56,7 @@ const layers = [
   ["athlete", "Body", UserRound],
   ["muscles", "Muscles", BicepsFlexed],
   ["skeleton", "Bones", Bone],
+  ["peel", "Peel", Columns2],
   ["explode", "Explode", Layers]
 ] as const;
 type Mode = (typeof layers)[number][0];
@@ -68,10 +75,18 @@ export function MovementLab({ Recorder, openSwing }: Props) {
     );
   });
   const movement = lessons[index];
-  const [time, setTime] = useState<number>(movement.cover);
+  const [time, setTime] = useState<number>(() => {
+    const raw = new URLSearchParams(location.search).get("at");
+    return raw && Number.isFinite(+raw) && +raw >= 0 && +raw <= 1 ? +raw : movement.cover;
+  });
+  const [loop, setLoop] = useState(false);
+  const [cut, setCut] = useState(0.5);
+  const [shared, setShared] = useState("");
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState(0.5);
-  const [mode, setMode] = useState<Mode>("muscles");
+  const [mode, setMode] = useState<Mode>(
+    () => layers.find(([id]) => id === new URLSearchParams(location.search).get("layer"))?.[0] ?? "muscles"
+  );
   const [spread, setSpread] = useState(0.67);
   const [trail, setTrail] = useState(false);
   const [pins, setPins] = useState(true);
@@ -93,11 +108,13 @@ export function MovementLab({ Recorder, openSwing }: Props) {
   const phase = stepAt(movement, time);
   const ready = status === "ready";
   const note = selection && anatomyNote(selection.name);
-  const active = mode === "explode" ? "muscles" : mode;
+  const phaseIndex = movement.steps.findIndex((step) => step === phase);
+  const active = mode === "peel" || mode === "explode" ? "muscles" : mode;
   const secondLabel =
     phase === movement.steps[0] || phase === movement.steps[3] ? movement.focus[1] : movement.focus[2];
   const labels = [movement.focus[0], secondLabel];
-  const showPins = pins && !trail && ready && !selection && active === "muscles" && view.zoom <= 1.3;
+  const showPins =
+    pins && !trail && mode !== "peel" && ready && !selection && active === "muscles" && view.zoom <= 1.3;
   const clear = () => {
     setSelection(null);
     setView((v) => ({ ...v, zoom: 1 }));
@@ -119,6 +136,7 @@ export function MovementLab({ Recorder, openSwing }: Props) {
       const i = (next + lessons.length) % lessons.length;
       setPlaying(false);
       setIndex(i);
+      setLoop(false);
       setTime(lessons[i].cover);
       setView(home);
       setSelection(null);
@@ -126,6 +144,8 @@ export function MovementLab({ Recorder, openSwing }: Props) {
       if (Recorder) {
         const url = new URL(location.href);
         url.searchParams.set("exercise", lessons[i].id);
+        url.searchParams.delete("at");
+        url.searchParams.delete("layer");
         history.replaceState(history.state, "", url);
       }
     },
@@ -191,6 +211,7 @@ export function MovementLab({ Recorder, openSwing }: Props) {
       selection,
       playing,
       separation: mode === "explode" ? spread : 0,
+      cut: mode === "peel" ? cut : undefined,
       example: true,
       layers: { body: true, muscles: false, skeleton: false, trail }
     });
@@ -220,6 +241,7 @@ export function MovementLab({ Recorder, openSwing }: Props) {
         el.hidden = !pos;
         if (pos) {
           el.style.left = pos.x + "%";
+          el.style.setProperty("--anchor", pos.x + "cqw");
           el.style.top = pos.y + "%";
         }
       }
@@ -232,12 +254,15 @@ export function MovementLab({ Recorder, openSwing }: Props) {
     mode,
     selection,
     spread,
+    cut,
     time,
     trail,
     playing,
     showPins,
     layout
   ]);
+  const first = loop ? phase[0] : 0;
+  const end = loop ? (movement.steps[phaseIndex + 1]?.[0] ?? 1) : 1;
   useEffect(() => {
     if (!playing) return;
     let last = performance.now(),
@@ -245,7 +270,7 @@ export function MovementLab({ Recorder, openSwing }: Props) {
     const tick = (now: number) => {
       const delta = (Math.min(0.12, Math.max(0, now - last) / 1000) * speed) / movement.seconds;
       last = now;
-      setTime((t) => (t + delta) % 1);
+      setTime((t) => first + ((t - first + delta) % (end - first)));
       id = requestAnimationFrame(tick);
     };
     const hide = () => {
@@ -257,10 +282,28 @@ export function MovementLab({ Recorder, openSwing }: Props) {
       cancelAnimationFrame(id);
       document.removeEventListener("visibilitychange", hide);
     };
-  }, [playing, speed, movement]);
+  }, [playing, speed, movement.seconds, first, end]);
   const seek = (t: number) => {
     setPlaying(false);
     setTime(t);
+  };
+  useEffect(() => {
+    if (!shared) return;
+    const timer = window.setTimeout(() => setShared(""), 2300);
+    return () => window.clearTimeout(timer);
+  }, [shared]);
+  const copyStudy = async () => {
+    setPlaying(false);
+    const url = new URL("/", location.href);
+    url.searchParams.set("exercise", movement.id);
+    url.searchParams.set("layer", mode);
+    url.searchParams.set("at", String(Math.round(time * 1000) / 1000));
+    try {
+      await navigator.clipboard.writeText(url.href);
+      setShared("Exercise, layer and time copied");
+    } catch {
+      setShared("Clipboard unavailable");
+    }
   };
   const save = async () => {
     if (!ready || !stage.current || download === "Rendering…") return;
@@ -369,6 +412,16 @@ export function MovementLab({ Recorder, openSwing }: Props) {
             </div>
             <div className="stage-tools">
               {ready && <AtlasFinder onOpen={pause} catalog={catalog} onChoose={(part) => choose(part)} />}
+              {Recorder && (
+                <button
+                  className="copy-study"
+                  title="Copy exercise, layer and time"
+                  aria-label="Copy exercise link"
+                  onClick={copyStudy}
+                >
+                  <Link2 />
+                </button>
+              )}
               <button
                 aria-label="Download 4K PNG"
                 title="Save this view as a 4K PNG"
@@ -391,9 +444,9 @@ export function MovementLab({ Recorder, openSwing }: Props) {
                 </button>
               )}
             </div>
-            {download && (
+            {(download || shared) && (
               <span className="download-status" role="status">
-                {download}
+                {download || shared}
               </span>
             )}
             <canvas
@@ -429,6 +482,24 @@ export function MovementLab({ Recorder, openSwing }: Props) {
                 drag.current = null;
               }}
             />
+            {mode === "peel" && ready && (
+              <div className="peel">
+                <div className="cut-line" style={{ left: cut * 100 + "%" }}>
+                  <span>
+                    <GripVertical size={18} />
+                  </span>
+                </div>
+                <input
+                  aria-label="Reveal skeleton"
+                  type="range"
+                  min="0"
+                  max="1"
+                  step=".005"
+                  value={cut}
+                  onChange={(e) => setCut(+e.target.value)}
+                />
+              </div>
+            )}
             {trail && ready && !selection && (
               <svg ref={guide} className="joint-guide" aria-label="Illustrative joint bend">
                 <polyline fill="none" stroke="#d3ff7a" strokeWidth="2.5" />
@@ -440,32 +511,38 @@ export function MovementLab({ Recorder, openSwing }: Props) {
             )}
             {!ready && (
               <div className="cover-fallback">
-                <img src={cover(movement)} alt={movement.title + " anatomy demonstration"} />
+                <img
+                  src={status === "loading" ? cover(movement) : study(movement.id, phaseIndex)}
+                  alt={movement.title + " · " + phase[1]}
+                />
                 <span role="status">
-                  {status === "loading" ? "Loading 3D…" : "Static study · 3D unavailable"}
+                  {status === "loading" ? "Loading 3D…" : "Four-phase playback · 3D unavailable"}
                 </span>
               </div>
             )}
-            {showPins &&
-              labels.map(
-                (key, i) =>
-                  key && (
-                    <button
-                      key={key}
-                      ref={(el) => {
-                        pinRefs.current[i] = el;
-                      }}
-                      className={"model-pin pin-" + i + (movement.id === "swing" && i === 1 ? " low" : "")}
-                      onClick={() => {
-                        const part = catalog.find((p) => p.name === muscles[key][1] + " · Right");
-                        if (part) choose(part);
-                      }}
-                    >
-                      <i />
-                      <span>{muscles[key][0]}</span>
-                    </button>
-                  )
-              )}
+            {showPins && (
+              <div className="pin-field">
+                {labels.map(
+                  (key, i) =>
+                    key && (
+                      <button
+                        key={key}
+                        ref={(el) => {
+                          pinRefs.current[i] = el;
+                        }}
+                        className={"model-pin pin-" + i + (movement.id === "swing" && i === 1 ? " low" : "")}
+                        onClick={() => {
+                          const part = catalog.find((p) => p.name === muscles[key][1] + " · Right");
+                          if (part) choose(part);
+                        }}
+                      >
+                        <i />
+                        <span>{muscles[key][0]}</span>
+                      </button>
+                    )
+                )}
+              </div>
+            )}
             {ready && (
               <div className="layers" role="group" aria-label="Anatomy layers">
                 {layers.map(([id, label, Icon]) => (
@@ -536,9 +613,9 @@ export function MovementLab({ Recorder, openSwing }: Props) {
                   <button
                     aria-label="Show muscle labels"
                     title="Muscle labels"
-                    aria-pressed={pins && !trail && active === "muscles"}
+                    aria-pressed={showPins}
                     onClick={() => {
-                      setPins(trail || !pins || active !== "muscles");
+                      setPins(!showPins);
                       setTrail(false);
                       setMode("muscles");
                       clear();
@@ -582,13 +659,22 @@ export function MovementLab({ Recorder, openSwing }: Props) {
             <div className="cue-line">
               <strong>{phase[1]}</strong>
               <span>{phase[2]}</span>
+              <button
+                aria-label="Loop current phase"
+                title="Loop current phase"
+                aria-pressed={loop}
+                onClick={() => setLoop(!loop)}
+              >
+                <Repeat1 size={17} />
+                <span>Loop phase</span>
+              </button>
             </div>
             <div className="timeline">
               <button aria-label="Previous exercise" onClick={() => pick(index - 1)}>
                 <ChevronLeft />
               </button>
               <button
-                disabled={!ready}
+                disabled={status === "loading"}
                 className="motion-play"
                 aria-label={playing ? "Pause movement" : "Play movement"}
                 onClick={() => setPlaying(!playing)}
@@ -617,9 +703,14 @@ export function MovementLab({ Recorder, openSwing }: Props) {
                   onChange={(e) => seek(+e.target.value)}
                 />
                 <div className="phase-buttons">
-                  {movement.steps.map(([t, name]) => (
-                    <button key={name} aria-pressed={name === phase[1]} onClick={() => seek(t)}>
-                      {name}
+                  {movement.steps.map(([, name], i) => (
+                    <button
+                      key={name}
+                      aria-pressed={name === phase[1]}
+                      onClick={() => seek(movement.frames[i])}
+                    >
+                      <img alt="" width="48" height="48" src={study(movement.id, i)} />
+                      <span>{name}</span>
                     </button>
                   ))}
                 </div>
@@ -644,7 +735,8 @@ export function MovementLab({ Recorder, openSwing }: Props) {
         </button>
         <h2>Movement lab</h2>
         <p>
-          Drag to orbit. Tap a muscle or bone to inspect it. Choose Explode to move muscle meshes away from
+          Drag to orbit. Tap a muscle or bone to inspect it. In Peel, slide the divider through the model.
+          Pick a phase and switch on Loop phase to repeat it. Choose Explode to move muscle meshes away from
           the skeleton, then scrub the motion. Movement path shows the handle trajectory and a model joint
           angle from straight. The march traces the right knee.
         </p>
