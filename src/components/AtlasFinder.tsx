@@ -73,6 +73,7 @@ export function AtlasFinder({ catalog, onChoose, onOpen }: Props) {
         aria-haspopup="dialog"
         disabled={!catalog.length}
         className="atlas-trigger"
+        aria-label="Find structure"
         onClick={() => {
           onOpen();
           setQuery("");

@@ -90,12 +90,10 @@ function formatTime(totalSeconds: number): string {
   return `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
 }
 
-// Only the public example has a URL. Leave private clips and camera reviews in memory.
-function setAnatomyRoute(open: boolean) {
+// Routes identify workspaces only. Keep camera and clip contents in memory.
+function setWorkspace(view: "coach" | "anatomy" | "clip") {
   const url = new URL(window.location.href);
-  if (open) url.searchParams.set("view", "anatomy");
-  else if (url.searchParams.get("view") === "anatomy") url.searchParams.delete("view");
-  else return;
+  url.searchParams.set("view", view);
   window.history.replaceState(window.history.state, "", url);
 }
 
@@ -108,13 +106,17 @@ export default function App() {
   const [reviewTarget, setReviewTarget] = useState(0);
   const [cameraFacingMode, setCameraFacingMode] = useState<CameraFacingMode>("environment");
   const [replays, setReplays] = useState<Rep[] | null>(null);
-  const [clipOpen, setClipOpen] = useState(false);
+  const [clipOpen, setClipOpen] = useState(() => new URLSearchParams(location.search).get("view") === "clip");
   const previousSourceRef = useRef<"camera" | "demo" | null>(null);
   const clipTriggerRef = useRef<HTMLButtonElement | null>(null);
   const restoreClipFocusRef = useRef(false);
   const closeSettings = useCallback(() => setSettingsOpen(false), []);
-  const openClip = useCallback(() => setClipOpen(true), []);
+  const openClip = useCallback(() => {
+    setWorkspace("clip");
+    setClipOpen(true);
+  }, []);
   const closeClip = useCallback(() => {
+    setWorkspace("coach");
     restoreClipFocusRef.current = true;
     setClipOpen(false);
   }, []);
@@ -151,9 +153,9 @@ export default function App() {
   }, [labOpen, requestingCamera]);
 
   const showSetup = () => {
+    setWorkspace("coach");
     if (clipOpen) setClipOpen(false);
     if (demo) {
-      setAnatomyRoute(false);
       endSession();
     }
     setReplays(null);
@@ -162,7 +164,7 @@ export default function App() {
   const showExample = () => {
     if (labOpen) return;
     setClipOpen(false);
-    setAnatomyRoute(true);
+    setWorkspace("anatomy");
     startDemo();
   };
   const liveGuidanceEvidenceValid = coach.source !== "camera" || coach.livePoseState === "tracked";
@@ -233,7 +235,7 @@ export default function App() {
       </a>
 
       <header className="app-header">
-        <a className="brand" href="#main-content" aria-label="KB Form workspace">
+        <a className="brand" href="/" aria-label="KB Form workspace">
           <ChevronsRight className="brand-mark" aria-hidden="true" />
           <span>KB FORM</span>
         </a>

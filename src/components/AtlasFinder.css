@@ -36,7 +36,7 @@
 .atlas-finder header,
 .atlas-summary,
 .atlas-search,
-.lab .atlas-finder button:not(.button) {
+:is(.lab, .movement-app) .atlas-finder button:not(.button) {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -47,7 +47,7 @@
     600 2rem/1 "Barlow Condensed",
     sans-serif;
 }
-.lab .atlas-finder button:not(.button) {
+:is(.lab, .movement-app) .atlas-finder button:not(.button) {
   border: 0;
   padding: 0 9px;
   background: transparent;
@@ -87,8 +87,8 @@
   font-weight: 600;
   font-size: 0.68rem;
 }
-.lab .atlas-summary button:not(.button),
-.lab .atlas-results .atlas-more:not(.button) {
+:is(.lab, .movement-app) .atlas-summary button:not(.button),
+:is(.lab, .movement-app) .atlas-results .atlas-more:not(.button) {
   color: var(--accent);
 }
 .atlas-results {
@@ -104,7 +104,7 @@
 .atlas-results li + li {
   border-top: 1px solid var(--line);
 }
-.lab .atlas-results button:not(.button) {
+:is(.lab, .movement-app) .atlas-results button:not(.button) {
   width: 100%;
   text-align: left;
   padding: 12px 9px;
@@ -113,8 +113,8 @@
   font-size: 0.85rem;
   font-weight: 500;
 }
-.lab .atlas-finder button:hover:not(:disabled),
-.lab .atlas-finder button:focus-visible {
+:is(.lab, .movement-app) .atlas-finder button:hover:not(:disabled),
+:is(.lab, .movement-app) .atlas-finder button:focus-visible {
   background: #20251e;
   color: var(--accent);
   outline-offset: -2px;
@@ -139,7 +139,7 @@
   .atlas-finder {
     padding: 12px;
   }
-  .lab .atlas-results button:not(.button) {
+  :is(.lab, .movement-app) .atlas-results button:not(.button) {
     font-size: 0.78rem;
   }
 }

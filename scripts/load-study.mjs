@@ -17,9 +17,11 @@ export async function loadStudy() {
     const { solveRig } = await load("athleteRig");
     const { examples } = await load("swingExample");
     const { kettlebell } = await load("athleteScene");
+    const { movementRig } = await load("movementRig");
+    const { lessons } = await load("movements");
     const data = gunzipSync(await readFile("src/assets/atlas.bin"));
     const atlas = decodeAtlas(Uint8Array.from(data).buffer);
-    return { atlas, createAtlas, examples, kettlebell, solveRig };
+    return { lessons, movementRig, atlas, createAtlas, examples, kettlebell, solveRig };
   } finally {
     await server.close();
   }

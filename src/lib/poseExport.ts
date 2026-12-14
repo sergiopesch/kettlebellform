@@ -6,12 +6,14 @@ import type { AtlasSelection } from "./atlas";
 import { anatomyNote } from "./anatomyNotes";
 
 export type PoseCaption = {
-  sample: MotionSample;
   elapsed: number;
   example: boolean;
   selection?: AtlasSelection | null;
   closeUp: boolean;
-};
+} & (
+  | { sample: MotionSample; lesson?: never }
+  | { lesson: string; step: readonly [number, string, string]; separated: boolean; sample?: never }
+);
 
 const width = 3840;
 const height = 2160;
@@ -163,8 +165,8 @@ function captionStudy(ctx: CanvasRenderingContext2D, caption: PoseCaption) {
   footer.addColorStop(1, "#07090bf5");
   ctx.fillStyle = footer;
   ctx.fillRect(0, height - 175, width, 175);
-  label("KB FORM    /    SWING LAB", 157, 40, lime);
-  label(sample.phase.toUpperCase(), 326, 123, white, true);
+  label(caption.lesson ? "KB FORM    /    MOVEMENT LAB" : "KB FORM    /    SWING LAB", 157, 40, lime);
+  label((sample ? sample.phase : caption.step[1]).toUpperCase(), 326, 123, white, true);
   label(
     (example ? "Example" : "Pose estimate") + "   ·   " + (elapsed / 1000).toFixed(2) + " s",
     422,
@@ -177,6 +179,12 @@ function captionStudy(ctx: CanvasRenderingContext2D, caption: PoseCaption) {
     const [name, side] = selection.name.split(" · ");
     const y = paragraph(side ? side + " " + name[0].toLowerCase() + name.slice(1) : name, 792, 77, true);
     if (note) paragraph(note.action, y + 95, 43);
+  }
+  if (!sample) {
+    label(caption.separated ? "EXPLODED VIEW" : "MOVEMENT STUDY", 1440, 36, lime);
+    const y = paragraph(caption.lesson, 1540, 82, true);
+    paragraph(caption.step[2], y + 100, 46);
+    return;
   }
   label("HIP BEND", 1540, 36, lime);
   label(Math.round(sample.hip) + "°", 1670, 126, white, true);

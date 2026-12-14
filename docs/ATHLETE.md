@@ -1,6 +1,6 @@
 # The 3D viewer and athlete
 
-Swing lab and live coaching use Three.js to illustrate a swing on a standard body. They share a 15-joint pose solver.
+[Movement lab](movement-lab.md) opens with ten interactive lessons and an optional local recorder. Swing lab and live coaching use Three.js to illustrate a swing on a standard body. They share a 15-joint pose solver.
 
 | View | Geometry | What to look for |
 | --- | --- | --- |
@@ -41,7 +41,7 @@ An image made from a personal replay still illustrates that person’s movement.
 
 ## Offline examples
 
-With dependencies installed, run `npm run build:viewer` from the repository root. Open `dist-viewer/KB-FORM.html` directly in a modern browser. To choose the output location, use `npm run build:viewer -- --out /tmp/KB-FORM.html`. The [viewer build](../scripts/build-viewer.mjs) embeds the examples, models, guide plates, fonts, scripts, styles and license notices. No local server is needed. The viewer runs only the example lab and includes no personal replays, camera capture or clip import. External references and credit links require a connection.
+With dependencies installed, run `npm run build:viewer` from the repository root. Open `dist-viewer/KB-FORM.html` directly in a modern browser. To choose the output location, use `npm run build:viewer -- --out /tmp/KB-FORM.html`. The [viewer build](../scripts/build-viewer.mjs) embeds the examples, models, guide plates, fonts, scripts, styles and license notices. No local server is needed. The viewer runs Movement lab and the example Swing lab and includes no personal replays, camera capture or clip import. External references and credit links require a connection.
 
 The 3D lab needs WebGL 2 and `DecompressionStream("gzip")`. If either is unavailable or model loading fails, the anatomy guides, chart, playback controls and 2D trace remain available. Pose PNG export requires a working 3D view and enough graphics memory.
 

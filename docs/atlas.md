@@ -1,6 +1,6 @@
 # Musculoskeletal atlas
 
-KB FORM uses selected bone and muscle meshes from [Z-Anatomy](https://github.com/Z-Anatomy/Models-of-human-anatomy) to illustrate the kettlebell swing. The geometry is simplified and posed on a standard rig. It can help you follow how the thigh and torso move relative to one another. It cannot reveal an individual lifter’s anatomy, muscle activation, tissue loading or injury risk. The atlas is an educational illustration and has no clinical validation.
+KB FORM uses selected bone and muscle meshes from [Z-Anatomy](https://github.com/Z-Anatomy/Models-of-human-anatomy) to illustrate [ten kettlebell exercises](movement-lab.md). The geometry is simplified and posed on a standard rig. It can help you follow how the thigh and torso move relative to one another. It cannot reveal an individual lifter’s anatomy, muscle activation, tissue loading or injury risk. The atlas is an educational illustration and has no clinical validation.
 
 In **Swing lab**, choose **Find deepest hinge**, then **Side**. Switch between **Skeleton**, **Muscles** and **Athlete** to compare the same instant. Tap a structure in **Muscles** or **Skeleton** to see its name. Use **Find structure** to locate deeper anatomy, and **Inspect** to follow the selected surface during movement. See [geometry checks and 4K rendering](rendering.md). The **Credits** section below those views lists the original models.
 

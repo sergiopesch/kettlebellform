@@ -61,7 +61,7 @@ const html = `<!doctype html>
   <meta name="theme-color" content="#0e0f10">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-${digest}'; style-src 'unsafe-inline'; font-src data:; img-src data: blob:; connect-src data: blob:; base-uri 'none'; form-action 'none'">
   <link rel="icon" href="data:image/svg+xml;base64,${favicon}">
-  <title>KB FORM · Swing lab</title>
+  <title>KB FORM · Movement lab</title>
   <style>${css.source}</style>
 </head>
 <body>

@@ -240,7 +240,7 @@ describe("KB FORM setup experience", () => {
     rerender(<StrictMode><App /></StrictMode>);
     await user.click(screen.getByRole("button", { name: "Live coach" }));
     expect(controller.endSession).toHaveBeenCalledOnce();
-    expect(window.location.search).toBe("?ref=guide");
+    expect(window.location.search).toBe("?ref=guide&view=coach");
     expect(window.location.hash).toBe("#main-content");
   });
 

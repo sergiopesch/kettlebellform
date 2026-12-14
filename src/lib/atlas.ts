@@ -294,6 +294,97 @@ export function createAtlas(atlas: Atlas, ghost: boolean) {
     mesh.boundingSphere = new T.Sphere(new T.Vector3(0, 1, 0), 3);
     return { mesh, kind, bounds };
   });
+  type Part = (typeof surfaces)[number]["bounds"][number];
+  const centres = new Map<number, number>();
+  function centreVertex(mesh: T.SkinnedMesh, part: Part) {
+    const cached = centres.get(part.id);
+    if (cached !== undefined) return cached;
+    const center = part.box.getCenter(new T.Vector3()),
+      point = new T.Vector3();
+    let min = Infinity,
+      vertex = part.firstVertex;
+    for (let i = vertex; i < part.firstVertex + part.vertices; i++) {
+      const distance = point
+        .fromBufferAttribute(mesh.geometry.getAttribute("position"), i)
+        .distanceToSquared(center);
+      if (distance < min) {
+        min = distance;
+        vertex = i;
+      }
+    }
+    centres.set(part.id, vertex);
+    return vertex;
+  }
+  function landmark(name: string) {
+    const id = atlas.names.indexOf(name);
+    for (const { mesh, bounds } of surfaces) {
+      const part = bounds.find((p) => p.id === id);
+      if (part && mesh.visible) return mesh.getVertexPosition(centreVertex(mesh, part), new T.Vector3());
+    }
+  }
+
+  // Spread intact muscle meshes away from their nearest skeletal segment.
+  // Work in bind space so skinning, ray picking and the 4K exporter agree.
+  function prepareSpread() {
+    const { mesh, bounds } = surfaces.find((s) => s.kind === "muscles")!;
+    const pos = mesh.geometry.getAttribute("position") as T.BufferAttribute;
+    const original = pos.array.slice();
+    const b = atlas.bind;
+    const axes = [new T.Line3(b.hips, b.head)];
+    for (const side of ["L", "R"] as const) {
+      axes.push(
+        new T.Line3(b[`shoulder${side}`], b[`elbow${side}`]),
+        new T.Line3(b[`elbow${side}`], b[`wrist${side}`]),
+        new T.Line3(b[`hip${side}`], b[`knee${side}`]),
+        new T.Line3(b[`knee${side}`], b[`ankle${side}`])
+      );
+    }
+    const parts = bounds.map((part) => {
+      const center = part.box.getCenter(new T.Vector3());
+      const near = new T.Vector3(),
+        axisPoint = new T.Vector3();
+      let min = Infinity;
+      for (const axis of axes) {
+        axis.closestPointToPoint(center, true, near);
+        if (near.distanceToSquared(center) < min) {
+          min = near.distanceToSquared(center);
+          axisPoint.copy(near);
+        }
+      }
+      const dir = center.clone().sub(axisPoint).normalize();
+      // Fan limbs outwards and keep the face, fingers and feet together.
+      dir.x += Math.sign(center.x) * 0.78;
+      dir.y *= 0.3;
+      const size = part.box.getSize(new T.Vector3()).length();
+      const amplitude = Math.min(0.24, 0.035 + size * 0.57) * (center.y > 1.44 || center.y < 0.15 ? 0.24 : 1);
+      return { part, box: part.box.clone(), offset: dir.multiplyScalar(amplitude) };
+    });
+    return (amount: number) => {
+      const shift = new T.Vector3();
+      for (const { part, box, offset } of parts) {
+        shift.copy(offset).multiplyScalar(amount);
+        part.box.copy(box).translate(shift);
+        for (let i = part.firstVertex; i < part.firstVertex + part.vertices; i++) {
+          pos.setXYZ(
+            i,
+            original[3 * i] + shift.x,
+            original[3 * i + 1] + shift.y,
+            original[3 * i + 2] + shift.z
+          );
+        }
+      }
+      pos.needsUpdate = true;
+    };
+  }
+  let spread: ReturnType<typeof prepareSpread> | undefined;
+  let separation = 0;
+  function separate(amount: number) {
+    if (ghost || amount === separation) return;
+    spread ??= prepareSpread();
+    spread(amount);
+    separation = amount;
+  }
+
   function update(rig: Rig, muscles: boolean, focus: number) {
     region.value = focus;
     eyes.visible = muscles;
@@ -329,20 +420,7 @@ export function createAtlas(atlas: Atlas, ghost: boolean) {
           picked.mesh !== mesh ||
           mesh.geometry.getAttribute("structure").getX(picked.vertex) !== id
         ) {
-          // Use the surface vertex nearest the part centre when navigating
-          // by name. Pointer selections retain the exact picked triangle.
-          const center = range.box.getCenter(new T.Vector3()),
-            p = new T.Vector3();
-          let min = Infinity;
-          for (let i = range.firstVertex; i < range.firstVertex + range.vertices; i++) {
-            const distance = p
-              .fromBufferAttribute(mesh.geometry.getAttribute("position"), i)
-              .distanceToSquared(center);
-            if (distance < min) {
-              min = distance;
-              picked = { mesh, vertex: i };
-            }
-          }
+          picked = { mesh, vertex: centreVertex(mesh, range) };
         }
         mesh.visible = true;
         mesh.geometry.setDrawRange(isolated ? range.start : 0, isolated ? range.count : Infinity);
@@ -399,5 +477,5 @@ export function createAtlas(atlas: Atlas, ghost: boolean) {
     group.updateMatrixWorld();
     return picked.mesh.getVertexPosition(picked.vertex, new T.Vector3());
   }
-  return { group, update, identify, clear, anchor, select };
+  return { group, update, identify, clear, anchor, select, landmark, separate };
 }

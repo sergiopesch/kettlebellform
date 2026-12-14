@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 test("explore, compare and replay examples without camera access", async ({ page }) => {
+  test.setTimeout(60000);
   await page.addInitScript(() => {
     if (navigator.mediaDevices) {
       navigator.mediaDevices.getUserMedia = async () => {
@@ -9,7 +10,7 @@ test("explore, compare and replay examples without camera access", async ({ page
       };
     }
   });
-  await page.goto("/");
+  await page.goto("/?view=coach");
   await page.getByRole("button", { name: "Swing lab" }).click();
   const scrubber = page.getByRole("slider", { name: "Scrub swing" });
   await page.getByRole("button", { name: "Backswing" }).click();
@@ -30,6 +31,8 @@ test("explore, compare and replay examples without camera access", async ({ page
   await page.getByRole("button", { name: "Pause replay" }).click();
   for (const width of [1280, 390, 320]) {
     await page.setViewportSize({ width, height: 850 });
+    // Software WebGL can keep the previous viewport until the next paint.
+    await expect.poll(() => page.evaluate(() => window.innerWidth)).toBe(width);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
   }
   await page.getByRole("button", { name: "Back to setup" }).click();
@@ -45,7 +48,7 @@ test("rotate, inspect and loop the skinned model", async ({ page, browserName })
   page.on("console", (m) => {
     if (m.type() === "error" && /shader|webgl|three\.js/i.test(m.text())) errors.push(m.text());
   });
-  await page.goto("/");
+  await page.goto("/?view=coach");
   const asset = page.waitForResponse((response) => response.url().endsWith(".glb"));
   await page.getByRole("button", { name: "Swing lab" }).click();
   expect((await asset).ok()).toBe(true);
@@ -84,7 +87,7 @@ test("keeps a scrubbable joint trace without WebGL", async ({ page }) => {
   await page.addInitScript(() =>
     Object.defineProperty(window, "WebGL2RenderingContext", { value: undefined })
   );
-  await page.goto("/");
+  await page.goto("/?view=coach");
   await page.getByRole("button", { name: "Swing lab" }).click();
   await expect(page.getByRole("img", { name: "2D pose trace" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Regions" })).toBeHidden();

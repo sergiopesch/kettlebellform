@@ -16,7 +16,7 @@ const xAxis = new Vector3(1, 0, 0);
 const yAxis = new Vector3(0, 1, 0);
 const zAxis = new Vector3(0, 0, 1);
 // Metres and radians in the illustrative rig. Both assets grip the same bar.
-const halfStance = 0.31;
+const swingStance = 0.31;
 const toeOut = 0.36;
 const halfGrip = 0.052;
 const pitch = (angle: number) => new Quaternion().setFromAxisAngle(xAxis, angle);
@@ -27,7 +27,7 @@ const offset = (origin: Vector3, vector: Vector3, rotation: Quaternion) =>
 
 // First remove the abduction in the rest pose, then tilt in the sagittal
 // plane. This keeps the elbow and knee axes stable through vertical.
-function aim(rest: Vector3, angle: number, lateral: number) {
+export function aim(rest: Vector3, angle: number, lateral: number) {
   const vertical = Math.hypot(rest.y, rest.z);
   const neutral = pitch(Math.atan2(rest.z, -rest.y));
   const sweep = Math.asin(lateral / rest.length()) - Math.atan2(rest.x, vertical);
@@ -48,7 +48,7 @@ export function facing(pose: Pose) {
 // the triangle's altitude gives the knee's excursion from that line. Project
 // part of it outward along the planted foot's heading. Only the lateral
 // coordinate is inferred here, leaving the observed side-view pitches intact.
-function kneeWidth(hip: number, thigh: number, shin: number, flexion: number) {
+function kneeWidth(hip: number, thigh: number, shin: number, flexion: number, halfStance: number) {
   const straight = hip + ((halfStance - hip) * thigh) / (shin + thigh);
   const chord = Math.hypot(thigh + shin * Math.cos(flexion), shin * Math.sin(flexion));
   return straight + (Math.sin(toeOut) * shin * thigh * Math.sin(flexion)) / chord;
@@ -56,7 +56,7 @@ function kneeWidth(hip: number, thigh: number, shin: number, flexion: number) {
 
 // The camera only supplies 2D segment directions. Preserve the rig's bone
 // lengths and foot contacts. Width, grip and depth are illustrative.
-export function solveRig(bind: BindPose, pose: Pose, forward = facing(pose)): Rig {
+export function solveRig(bind: BindPose, pose: Pose, forward = facing(pose), halfStance = swingStance): Rig {
   function angle(a: Point, b: Point, min: number, max: number, fallback = 0) {
     const dx = (b.x - a.x) * forward,
       dy = a.y - b.y;
@@ -78,7 +78,7 @@ export function solveRig(bind: BindPose, pose: Pose, forward = facing(pose)): Ri
     ankle.z = 0;
     const lower = difference(bind[`ankle${side}`], bind[`knee${side}`]);
     const upper = difference(bind[`knee${side}`], bind[`hip${side}`]);
-    const width = kneeWidth(Math.abs(bind[`hip${side}`].x), upper.length(), lower.length(), shin - thigh);
+    const width = kneeWidth(Math.abs(bind[`hip${side}`].x), upper.length(), lower.length(), shin - thigh, halfStance);
     const kneeRotation = aim(lower, shin, ankle.x - width * sign);
     const knee = offset(ankle, lower.negate(), kneeRotation);
     const hipRotation = aim(upper, thigh, knee.x - bind[`hip${side}`].x);

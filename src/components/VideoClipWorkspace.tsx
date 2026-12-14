@@ -19,7 +19,7 @@ import {
   Upload,
   X
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type {
   ClipAnalysisOptions,
   ClipAnalysisProgress,
@@ -226,7 +226,7 @@ export default function VideoClipWorkspace({
     [cancelClipAnalysis, disposeVideo]
   );
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!clip) {
       uploadButtonRef.current?.focus();
     }

@@ -133,7 +133,7 @@ test("voice profiles and disclosure remain usable at desktop and mobile widths",
   page.on("pageerror", (error) => pageErrors.push(error));
 
   await page.setViewportSize({ width: 1280, height: 900 });
-  await page.goto("/");
+  await page.goto("/?view=coach");
 
   await expect(page).toHaveTitle(/KB FORM/i);
   await expect(page.getByRole("heading", { name: "Set up your camera" })).toBeVisible();
@@ -263,7 +263,7 @@ test("the verified voice pack loads only after opt-in and never calls a speech p
     }
   });
 
-  await page.goto("/");
+  await page.goto("/?view=coach");
   const toggle = page.getByRole("button", { name: /Voice framing coach/i });
   const maleProfile = page.getByRole("button", { name: maleProfileName });
   const femaleProfile = page.getByRole("button", { name: femaleProfileName });
@@ -352,7 +352,7 @@ test("a failed branded asset degrades to the disclosed local fallback", async ({
     await route.fulfill({ status: 404, body: "missing" });
   });
 
-  await page.goto("/");
+  await page.goto("/?view=coach");
   const toggle = page.getByRole("button", { name: /Voice framing coach/i });
   await toggle.click();
 

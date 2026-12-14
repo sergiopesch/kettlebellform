@@ -4,7 +4,7 @@
 [![CodeQL](https://github.com/sergiopesch/kettlebellform/actions/workflows/codeql.yml/badge.svg)](https://github.com/sergiopesch/kettlebellform/actions/workflows/codeql.yml)
 [![Live app](https://img.shields.io/badge/live-kettlebellform.vercel.app-d4142a)](https://kettlebellform.vercel.app)
 
-KB FORM helps you review a two-hand, shoulder-height, hip-hinge kettlebell swing. Explore the movement in a 3D anatomy atlas, use a side-view camera for live cues or review a video on your device.
+KB FORM teaches ten kettlebell movements with a layered 3D anatomy atlas. Scrub a lift, isolate a muscle, trace the bell or record a short practice clip for on-device feedback.
 
 [Open KB FORM](https://kettlebellform.vercel.app) · [Read the technical audit](docs/AUDIT_REPORT.md) · [Review video compatibility](docs/VIDEO_COMPATIBILITY.md) · [Review voice provenance](docs/VOICE_PACK.md) · [Review the evidence boundary](docs/EVIDENCE_AND_SAFETY.md)
 
@@ -14,7 +14,13 @@ Camera frames, video clips and derived landmarks stay in the browser during anal
 
 The full app needs model and runtime assets. The browser or operating system controls the optional device-speech fallback. Deployed network and MediaPipe telemetry checks remain a release gate. For camera-free examples without a server, build the [offline viewer](#offline-viewer).
 
-## Product experience
+## Movement lab
+
+Open `/` and choose an exercise. Switch between **Body**, **Muscles**, **Bones** and **Explode**. Drag the model or tap a label. **Record form** captures up to 20 seconds without audio. Tap a review cue to inspect that moment, save the clip locally or close to discard it. See the [lessons, camera checks and rendering workflow](docs/movement-lab.md).
+
+## Swing coaching
+
+**Live coach** (`/?view=coach`) and **Clip review** (`/?view=clip`) focus on a two-hand, shoulder-height swing.
 
 - **Full-frame adaptive camera:** Room view requests an environment-facing 4:3 feed when the browser supports it, Selfie view remains available, and both the preview and pose overlay use the complete uncropped camera frame. After permission, exposed cameras can be selected explicitly.
 - **Hands-free review** stops the camera after an optional target of 3, 5 or 8 replayable swings and opens Swing lab.
@@ -43,7 +49,7 @@ The **4K anatomy guide** includes a [Blender Cycles hip hinge](src/assets/hinge-
 
 Swing lab uses Three.js to pose a [musculoskeletal atlas](docs/atlas.md) adapted from Z-Anatomy and BodyParts3D. Live **3D movement detail** uses the lightweight [MakeHuman athlete](docs/ATHLETE.md). Both models assume a symmetric stance and grip. Body shape, depth and region colors are illustrative. Only the examples show a kettlebell. The guides, 2D trace, chart and playback controls remain available without WebGL.
 
-For your own set, choose **Auto-review** before starting the camera or **End & review** while tracking is active. Ordinary **End session** clears the set. Pausing, losing the subject or changing the camera or reference resets the live history. Up to eight supported traces stay in memory for review. The app does not record live video. **Close & clear** releases the review.
+For your own set, choose **Auto-review** before starting the camera or **End & review** while tracking is active. Ordinary **End session** clears the set. Pausing, losing the subject or changing the camera or reference resets the live history. Up to eight supported traces stay in memory for review. Live coach retains skeleton traces only. Video recording is a separate opt-in action in Movement lab. **Close & clear** releases the review.
 
 In an assessed clip, select a recurring cue to inspect its strongest supporting frame in each completed rep. Use the frame buttons to step through supported samples and toggle the pose overlay. The replay opens below the video. Choose a rep and phase, then **Show in video** to inspect the corresponding source frame. Each replay needs supported samples in the backswing, drive and finish. The full return is illustrated only in the examples. The dotted line follows wrists, and the bend values are estimates relative to an upright reference.
 
@@ -143,7 +149,7 @@ npm run dev
 
 `npm ci` runs the model-asset installer. On a first install it needs HTTPS access to the exact revisioned model URL; an already cached model is accepted only after its size and SHA-256 pass. A missing, stalled, oversized, or mismatched download fails the install instead of leaving an unverified runtime asset.
 
-Open the printed `127.0.0.1` URL. For live analysis, keep the recommended **Room view** to request an environment-facing camera when supported or choose **Selfie view**, optionally select Harbour or Crown and switch **Voice framing coach** on, then select **Start camera**. Once permission is granted, choose among the cameras the browser exposes. Use **Preview coaching** for the camera-free demonstration, or **Analyze a clip** and then **Choose a video** for the local clip workflow. Clip support depends on the browser's native decoders.
+Open the printed `127.0.0.1` URL. For live swing analysis, choose **Live coach** and keep the recommended **Room view** to request an environment-facing camera when supported or choose **Selfie view**, optionally select Harbour or Crown and switch **Voice framing coach** on, then select **Start camera**. Once permission is granted, choose among the cameras the browser exposes. Use **Preview coaching** for the camera-free demonstration, or **Analyze a clip** and then **Choose a video** for the local clip workflow. Clip support depends on the browser's native decoders.
 
 ### Offline viewer
 
@@ -153,7 +159,7 @@ After `npm ci`, run the following command from the repository root.
 npm run build:viewer
 ```
 
-Open `dist-viewer/KB-FORM.html` directly in a browser with JavaScript enabled. This single file embeds the examples, 3D assets, both 4K guides, fonts and viewer code. It works without a server and omits camera capture, clip import, pose inference and voice coaching. The 3D atlas requires WebGL 2 and gzip decompression streams. Pose PNG export also needs sufficient graphics memory. See the [viewer guide](docs/ATHLETE.md) for controls and fallback behavior.
+Open `dist-viewer/KB-FORM.html` directly in a browser with JavaScript enabled. This single file embeds the ten lessons, swing examples, 3D assets, both 4K guides, fonts and viewer code. It works without a server and omits camera capture, clip import, pose inference and voice coaching. The 3D atlas requires WebGL 2 and gzip decompression streams. Pose PNG export also needs sufficient graphics memory. See the [viewer guide](docs/ATHLETE.md) for controls and fallback behavior.
 
 ### Quality commands
 

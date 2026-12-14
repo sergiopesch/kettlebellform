@@ -186,6 +186,7 @@ def main():
     parser.add_argument("pose", type=Path)
     parser.add_argument("out", type=Path)
     parser.add_argument("--swing", nargs=2, type=Path, metavar=("DRIVE", "FINISH"))
+    parser.add_argument("--cover", type=float, help="Single movement cover, camera azimuth in degrees")
     parser.add_argument("--width", type=int, default=3840)
     parser.add_argument("--samples", type=int, default=16)
     parser.add_argument("--threads", type=int, default=4)
@@ -210,6 +211,33 @@ def main():
     scene.view_settings.view_transform = "AgX"
     scene.view_settings.look = "AgX - Medium High Contrast"
     scene.view_settings.exposure = -.46
+    if options.cover is not None:
+        figures([options.pose], [(options.cover, 0, "full")])
+        subjects = list(scene.objects)
+        studio(scene, False)
+        bpy.data.objects["Plane"].hide_render = True
+        scene.render.film_transparent = True
+        scene.render.resolution_y = options.width
+        scene.render.image_settings.file_format = "WEBP"
+        scene.render.image_settings.color_mode = "RGBA"
+        scene.render.image_settings.quality = 92
+        bpy.context.view_layer.update()
+        camera = scene.camera
+        # Fit actual posed vertices in camera space, including the bell.
+        inverse = camera.matrix_world.inverted()
+        bounds = []
+        for obj in subjects:
+            coords = np.empty(len(obj.data.vertices)*3, dtype="f")
+            obj.data.vertices.foreach_get("co", coords)
+            transform = np.array(inverse @ obj.matrix_world)
+            xy = coords.reshape(-1, 3) @ transform[:2, :3].T + transform[:2, 3]
+            bounds.extend([xy.min(axis=0), xy.max(axis=0)])
+        low, high = np.min(bounds, axis=0), np.max(bounds, axis=0)
+        camera.data.ortho_scale = max(high-low) * 1.07
+        camera.location += camera.rotation_euler.to_matrix() @ Vector((*((low+high)/2), 0))
+        scene.render.filepath = str(options.out.resolve())
+        bpy.ops.render.render(write_still=True)
+        return
     layout = SWING if options.swing else HINGE
     poses = [options.pose, *options.swing] if options.swing else [options.pose] * 2
     samples = figures(poses, layout)

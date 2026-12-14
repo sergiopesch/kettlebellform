@@ -8,8 +8,9 @@ The [desktop](screenshots/studio.jpg) and [mobile](screenshots/studio-mobile.jpg
 
 | Committed file | Content | Use |
 | --- | --- | --- |
-| [`src/assets/athlete.glb`](../src/assets/athlete.glb) | A skinned surface model derived from CC0 MakeHuman data | Live **3D movement detail** and Swing lab’s **Athlete** view |
-| [`src/assets/atlas.bin`](../src/assets/atlas.bin) | A gzip-compressed adaptation of Z-Anatomy and BodyParts3D geometry | Swing lab’s **Muscles** and **Skeleton** views |
+| [`src/assets/athlete.glb`](../src/assets/athlete.glb) | A skinned surface model derived from CC0 MakeHuman data | Movement lab **Body**, live **3D movement detail** and Swing lab **Athlete** |
+| [`src/assets/atlas.bin`](../src/assets/atlas.bin) | A gzip-compressed adaptation of Z-Anatomy and BodyParts3D geometry | Movement lab and Swing lab anatomy layers |
+| [Exercise thumbnails](../src/assets/moves) | Ten transparent Blender Cycles renders of the adapted atlas under CC BY-SA 4.0 | [Movement lab library and fallback](movement-lab.md) |
 
 The atlas adaptation is licensed under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). Gauthier Kervyn’s Z-Anatomy incorporates BodyParts3D by Kousaku Okubo at the Database Center for Life Science. See the [full credits, source licenses, changes and Blender rebuild](atlas.md). Keep the credits with redistributed atlas material. The [athlete guide](ATHLETE.md#asset-provenance) covers the separate MakeHuman asset. Normal development uses both committed files directly.
 
@@ -19,7 +20,7 @@ Running `npm run build:viewer` creates the ignored `dist-viewer/KB-FORM.html`. T
 
 ## Framing guide and favicon
 
-The setup image in `src/assets/demo-swing.webp` is a compressed copy of the existing ImageGen gym illustration in `public/demo-swing.png`. The current framing overlay and annotations are drawn by the app. The original red overlay in `public/demo-swing-overlay.png` remains a legacy reference. Live-camera landmarks come from local pose estimation.
+The setup image in `src/assets/demo-swing.webp` is a compressed copy of the existing ImageGen gym illustration in `public/demo-swing.png`. The current framing overlay and annotations are drawn by the app. The original red overlay in `docs/screenshots/demo-swing-overlay.png` remains a legacy reference. Live-camera landmarks come from local pose estimation.
 
 The favicon in `public/favicon.svg` uses the same green chevrons as the header.
 

@@ -6,7 +6,7 @@ test("a local camera fixture drives the live model and releases on page hide", a
 }) => {
   test.skip(browserName !== "chromium", "Uses Chromium canvas capture and WebGL2");
   test.setTimeout(60_000);
-  await page.goto("/");
+  await page.goto("/?view=coach");
   const start = page.getByRole("button", { name: "Start camera" });
   await expect(start).toBeEnabled({ timeout: 25_000 });
 

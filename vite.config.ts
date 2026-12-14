@@ -47,6 +47,9 @@ export default defineConfig({
   },
   build: {
     target: "es2022",
+    rolldownOptions: {
+      output: { codeSplitting: { groups: [{ name: "three", test: /node_modules\/three\/build\// }] } }
+    },
     chunkSizeWarningLimit: 600
   },
   test: {
@@ -70,6 +73,8 @@ export default defineConfig({
         "src/lib/clipAnalysis.ts",
         "src/lib/repReview.ts",
         "src/lib/athleteRig.ts",
+        "src/lib/movementReview.ts",
+        "src/lib/movementRig.ts",
         "src/lib/replayInsights.ts",
         "src/lib/swingExample.ts",
         "src/lib/drawing.ts",

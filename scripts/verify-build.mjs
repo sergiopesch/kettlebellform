@@ -39,7 +39,6 @@ const requiredFiles = [
   "_headers",
   "_redirects",
   "demo-swing.png",
-  "demo-swing-overlay.png",
   "models/pose_landmarker_full-float16-v1.task",
   "vendor/mediapipe/0.10.35/vision_wasm_module_internal.js",
   "vendor/mediapipe/0.10.35/vision_wasm_module_internal.wasm"
