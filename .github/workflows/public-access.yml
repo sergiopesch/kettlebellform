@@ -1,0 +1,125 @@
+name: Signed-out site check
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  deployments: read
+
+concurrency:
+  group: public-access-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    if: github.repository == 'sergiopesch/kettlebellform'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v6.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install the locked browser tooling without building a local site
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          ./node_modules/.bin/playwright install --with-deps --only-shell chromium
+
+      # Keep the repository token out of the browser steps. The browser script
+      # checks the origin again before loading any content.
+      - name: Resolve Vercel deployments for this push
+        id: deployment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PREVIOUS_SHA: ${{ github.event.before }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          api="repos/$GITHUB_REPOSITORY/deployments"
+          deployed_url() {
+            local id
+            id=$(gh api "$api?sha=$1&environment=$2" --jq '[.[] | select(.creator.login=="vercel[bot]")][0].id // empty')
+            if [[ -n "$id" ]]; then
+              gh api "$api/$id/statuses" --jq '.[0] | select(.creator.login=="vercel[bot]" and .state=="success") | .environment_url'
+            fi
+          }
+          environment=Preview
+          if [[ "$GITHUB_REF_NAME" == master ]]; then environment=Production; fi
+          for attempt in {1..24}; do
+            target=$(deployed_url "$GITHUB_SHA" "$environment")
+            if [[ -n "$target" ]]; then break; fi
+            sleep 5
+          done
+          if [[ -z "$target" ]]; then
+            echo "::error::No successful Vercel $environment deployment for $GITHUB_SHA"
+            exit 1
+          fi
+          if [[ "$environment" == Preview ]]; then
+            pattern='^https://kettlebellform-[a-z0-9-]+-sergiopeschs-projects\.vercel\.app$'
+            [[ "$target" =~ $pattern ]]
+            echo "preview=$target" >> "$GITHUB_OUTPUT"
+            # Verify the link shared before the push too, when still active.
+            if [[ "$PREVIOUS_SHA" =~ ^[a-f0-9]{40}$ ]]; then
+              before=$(deployed_url "$PREVIOUS_SHA" Preview)
+              if [[ "$before" =~ $pattern && "$before" != "$target" ]]; then
+                echo "previous=$before" >> "$GITHUB_OUTPUT"
+              fi
+            fi
+          fi
+
+      - name: Check the public production address
+        if: ${{ !cancelled() }}
+        id: production
+        env:
+          KB_SCREENSHOTS: public-check
+        run: node scripts/check-public-access.mjs
+
+      - name: Identify a public production site still serving the older coach
+        if: steps.production.outputs.result == 'coach'
+        run: echo "::warning::The public address serves the legacy coach. The movement lab is absent."
+
+      - name: Check the preview link from the preceding revision
+        if: ${{ !cancelled() && steps.deployment.outputs.previous }}
+        id: previous
+        env:
+          SITE: ${{ steps.deployment.outputs.previous }}
+        run: node scripts/check-public-access.mjs "$SITE"
+
+      - name: Check the current preview with a fresh browser
+        if: ${{ !cancelled() && steps.deployment.outputs.preview }}
+        id: preview
+        env:
+          SITE: ${{ steps.deployment.outputs.preview }}
+          KB_SCREENSHOTS: public-check
+        run: node scripts/check-public-access.mjs "$SITE"
+
+      - name: Report restricted access to the previous preview
+        if: steps.previous.outputs.result == 'restricted'
+        run: echo "::warning::The previous preview was unavailable to anonymous visitors."
+
+      - name: Report restricted access to this preview
+        if: steps.preview.outputs.result == 'restricted'
+        run: echo "::warning::The new preview was unavailable to anonymous visitors."
+
+      - name: Require a publicly usable movement lab
+        if: ${{ !cancelled() && steps.production.outputs.result != 'lab' && steps.preview.outputs.result != 'lab' }}
+        run: |
+          echo "::error::Neither the public address nor this deployment verified a working signed-out Movement lab."
+          exit 1
+
+      - name: Save screenshots of the public UI
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: public-check-${{ github.sha }}
+          path: public-check/*.png
+          if-no-files-found: ignore
+          retention-days: 7
