@@ -19,7 +19,8 @@
   color: var(--ink);
   width: min(480px, 94vw);
   max-width: 94vw;
-  max-height: 90dvh;
+  max-height: min(90dvh, 670px);
+  overscroll-behavior: contain;
   margin: auto;
   padding: 16px;
   border-radius: 16px;
@@ -92,7 +93,7 @@
   color: var(--accent);
 }
 .atlas-results {
-  min-height: 0;
+  min-height: min(110px, 24dvh);
   list-style: none;
   margin: 0;
   padding: 0;
@@ -135,11 +136,82 @@
   color: var(--muted);
   line-height: 1.55;
 }
+.atlas-finder > :not(.atlas-results) {
+  flex: none;
+}
+.atlas-filters {
+  display: grid;
+  grid-template-columns: 1.38fr 1.05fr 0.88fr;
+  gap: 6px;
+  margin-top: 10px;
+}
+.atlas-filters label {
+  position: relative;
+  min-width: 0;
+  color: #d1d5d6;
+}
+.atlas-filters label[data-active="true"] {
+  color: var(--accent);
+}
+.atlas-finder .atlas-filters select {
+  cursor: pointer;
+  border: 1px solid #343a3c;
+  appearance: none;
+  width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: inherit;
+  background: #191d1f;
+  border-radius: 8px;
+  padding: 0 23px 0 10px;
+  font-size: 13px;
+  font-weight: 540;
+  min-height: 40px;
+}
+.atlas-filters [data-active="true"] select {
+  border-color: #c1fa5552;
+  background: #20261a;
+}
+.atlas-filters option {
+  background: #161a1c;
+  color: white;
+}
+.atlas-filters svg {
+  pointer-events: none;
+  position: absolute;
+  right: 7px;
+  top: calc(50% - 7px);
+}
+.atlas-results small {
+  font-size: 11px;
+  color: var(--muted);
+}
+.atlas-results .bones {
+  color: #dbceba;
+}
+.atlas-results .muscles {
+  color: #ed9881;
+}
+:is(.lab, .movement-app) .atlas-finder :is(header, .atlas-summary) button:not(.button) {
+  min-height: 38px;
+  border-radius: 8px;
+}
 @media (max-width: 400px) {
   .atlas-finder {
     padding: 12px;
   }
   :is(.lab, .movement-app) .atlas-results button:not(.button) {
     font-size: 0.78rem;
+  }
+  .atlas-filters {
+    gap: 4px;
+  }
+  .atlas-finder .atlas-filters select {
+    padding: 0 16px 0 6px;
+    font-size: clamp(10px, 3.1vw, 12px);
+  }
+  .atlas-filters svg {
+    right: 3px;
+    width: 12px;
   }
 }

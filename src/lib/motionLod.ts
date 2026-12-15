@@ -130,6 +130,7 @@ export function motionView(atlas: Atlas, indices: Uint32Array[], groups: Group[]
   const targets: {
     mesh: Mesh;
     full: BufferGeometry;
+    filtered?: boolean;
     view: BufferGeometry;
     material: Material;
     light?: ShaderMaterial;
@@ -140,28 +141,35 @@ export function motionView(atlas: Atlas, indices: Uint32Array[], groups: Group[]
       if (!(node instanceof Mesh) || Array.isArray(node.material)) return;
       let view: BufferGeometry | undefined;
       let light: ShaderMaterial | undefined;
+      let filtered = false;
       if (node instanceof SkinnedMesh) {
         const i = surfaces.findIndex(
           (geometry) => geometry.getAttribute("structure") === node.geometry.getAttribute("structure")
         );
         if (i === -1) return;
         view = surfaces[i];
+        filtered = atlas.surfaces[i].kind === "muscles";
         if (!node.material.transparent) light = playbackMaterial(atlas.surfaces[i].kind === "bones");
       } else {
         view = motionShape(node.geometry);
         if (!view) return;
         geometries.add(view);
       }
-      targets.push({ mesh: node, full: node.geometry, view, material: node.material, light });
+      targets.push({ mesh: node, full: node.geometry, view, material: node.material, light, filtered });
     });
   }
   return {
-    draw(render: () => void, region: number) {
+    draw(render: () => void, region: number, study = false) {
       // Never leak playback topology into picks, isolation or 4K exports.
       try {
-        for (const { mesh, view, light, material } of targets) {
+        for (const target of targets) {
+          // Use the filtered muscle index stream and retain the two study
+          // colours on the skeleton even as the model moves.
+          if (study && target.filtered) continue;
+          const { mesh, view, light, material } = target;
+          target.full = mesh.geometry;
           mesh.geometry = view;
-          if (light) {
+          if (light && !study) {
             light.uniforms.region.value = region;
             light.clippingPlanes = material.clippingPlanes;
             mesh.material = light;
@@ -169,7 +177,8 @@ export function motionView(atlas: Atlas, indices: Uint32Array[], groups: Group[]
         }
         render();
       } finally {
-        for (const { mesh, full, material } of targets) {
+        for (const { mesh, full, filtered, material } of targets) {
+          if (study && filtered) continue;
           mesh.geometry = full;
           mesh.material = material;
         }

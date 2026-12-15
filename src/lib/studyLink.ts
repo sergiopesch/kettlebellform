@@ -23,10 +23,13 @@ export function readStudy(search: string) {
     view: {
       yaw: read("yaw", home.yaw, -Math.PI, Math.PI),
       pitch: read("pitch", home.pitch, -0.32, 1.12),
-      zoom: read("zoom", 1, 0.75, params.has("part") ? 5 : 1.8)
+      zoom: read("zoom", 1, 0.75, params.has("part") ? 48 : params.get("layer") === "dissect" ? 8 : 1.8)
     },
     part: params.get("part"),
     isolated: params.get("solo") === "1",
+    hideBones: params.get("bones") === "0" && params.get("solo") === "1",
+    specimen: params.get("group"),
+    pairOnly: params.get("pair") === "1",
     trail: params.get("path") === "1",
     pins: params.get("labels") !== "0"
   };
@@ -37,6 +40,8 @@ export function studyLink(
   state: {
     index: number;
     layer: string;
+    specimen?: string;
+    pairOnly?: boolean;
     time: number;
     cut: number;
     spread: number;
@@ -52,6 +57,9 @@ export function studyLink(
   p.set("exercise", lessons[state.index].id);
   p.set("layer", state.layer);
   p.set("at", round(state.time));
+  if (state.layer === "dissect" && state.specimen && state.specimen !== "phase")
+    p.set("group", state.specimen);
+  if (state.layer === "dissect" && state.pairOnly) p.set("pair", "1");
   if (state.layer === "peel" && state.cut !== 0.5) p.set("cut", round(state.cut));
   if (state.layer === "explode" && state.spread !== 0.67) p.set("spread", round(state.spread));
   const { yaw, pitch, zoom } = state.view;
@@ -61,6 +69,7 @@ export function studyLink(
   if (state.selection) {
     p.set("part", state.selection.name);
     if (state.selection.isolated) p.set("solo", "1");
+    if (state.selection.isolated && state.selection.hideBones) p.set("bones", "0");
   }
   if (state.trail) p.set("path", "1");
   if (!state.pins) p.set("labels", "0");

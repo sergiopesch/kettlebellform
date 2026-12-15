@@ -7,13 +7,14 @@ type Point = { x: number; y: number };
 const point = ({ clientX: x, clientY: y }: PointerEvent) => ({ x, y });
 const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
 
-export function useOrbit(initial: View, enlarged: boolean) {
+export function useOrbit(initial: View, maxZoom: number) {
   const [view, setView] = useState(initial);
   const [dragging, setDragging] = useState(false);
   const touches = useRef(new Map<number, Point>());
   const start = useRef<{ point: Point; view: View; span: number; moved: boolean } | null>(null);
-  const clipZoom = (value: number) => Math.max(0.75, Math.min(enlarged ? 5 : 1.8, value));
-  const zoom = (delta: number) => setView((v) => ({ ...v, zoom: clipZoom(v.zoom + delta) }));
+  const clipZoom = (value: number) => Math.max(0.75, Math.min(maxZoom, value));
+  const zoom = (delta: number) =>
+    setView((v) => ({ ...v, zoom: clipZoom(v.zoom + delta * Math.max(1, v.zoom / 1.6)) }));
   function down(e: PointerEvent<HTMLCanvasElement>) {
     if (e.button !== 0 || touches.current.size >= 2) return;
     const p = point(e);

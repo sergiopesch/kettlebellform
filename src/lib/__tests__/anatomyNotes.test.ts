@@ -5,7 +5,10 @@ import { gunzipSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
 import { anatomyNote } from "../anatomyNotes";
 import { decodeAtlas } from "../atlas";
-import { lessons, muscles, teachingPins } from "../movements";
+import { lessons, muscles, stepAt, teachingPins } from "../movements";
+import { anatomyLabel } from "../anatomyLabels";
+import { phaseAnatomy } from "../phaseAnatomy";
+import { jointSample, movementRig } from "../movementRig";
 
 const packed = await readFile(new URL("../../assets/atlas.bin", import.meta.url));
 const atlas = decodeAtlas(Uint8Array.from(gunzipSync(packed)).buffer);
@@ -54,6 +57,12 @@ describe("educational anatomy notes", () => {
   it("distinguishes similar labels and adjacent structures", () => {
     for (const [first, second] of [
       ["External abdominal oblique muscle", "Internal abdominal oblique muscle"],
+      ["Medial meniscus", "Lateral meniscus"],
+      ["Trapezium bone", "Trapezoid bone"],
+      ["Cuboid bone", "Navicular bone"],
+      ["Medial head of triceps brachii", "Lateral head of triceps brachii"],
+      ["Semitendinosus muscle", "Semimembranosus muscle"],
+      ["Clavicular head of pectoralis major muscle", "Sternocostal head of pectoralis major muscle"],
       ["Vastus lateralis muscle", "Vastus intermedius muscle"],
       ["Psoas major", "Iliacus muscle"],
       ["Brachioradialis muscle", "Brachialis muscle"],
@@ -119,5 +128,79 @@ describe("educational anatomy notes", () => {
     for (const label of ["", "Biceps", "Femur implant", "Unlisted muscle", "Vertebra L8", "constructor"]) {
       expect(anatomyNote(label)).toBeUndefined();
     }
+  });
+});
+
+describe("anatomy labels", () => {
+  it("shows familiar names without losing side, link identity or note lookup", () => {
+    expect(anatomyLabel("Bucinator · Right")).toBe("Buccinator · Right");
+    expect(anatomyLabel("Proximal phalanx of first finger of hand")).toBe("Proximal phalanx of thumb");
+    expect(anatomyLabel("Middle phalanx of third finger of foot · Left")).toBe(
+      "Middle phalanx of third toe · Left"
+    );
+    const names = atlas.catalog.map(({ name }) => anatomyLabel(name));
+    expect(new Set(names).size).toBe(atlas.catalog.length);
+    expect(names.filter((name) => /finger of foot|Bucinator/.test(name))).toEqual([]);
+    for (const { name } of atlas.catalog) {
+      expect(anatomyNote(anatomyLabel(name))).toBe(anatomyNote(name));
+    }
+  });
+});
+
+describe("illustrated phase studies", () => {
+  it.each(lessons)("links the four $id comparisons to exact, distinct structures with sources", (lesson) => {
+    const explanations = new Set<string>();
+    for (const [index, time] of lesson.frames.entries()) {
+      expect(stepAt(lesson, time)).toEqual(lesson.steps[index]);
+      const { explanation, structures } = phaseAnatomy(lesson, index);
+      expect(explanation.length).toBeLessThanOrEqual(120);
+      expect(explanation.length).toBeGreaterThan(30);
+      explanations.add(explanation);
+      expect(new Set(structures.map((s) => s.name)).size).toBe(2);
+      expect(new Set(structures.map((s) => s.label)).size).toBe(2);
+      for (const { name, label } of structures) {
+        expect(atlas.names).toContain(name);
+        expect(anatomyNote(name)?.source).toContain("openstax.org");
+        expect(label.length).toBeLessThanOrEqual(18);
+      }
+    }
+    expect(explanations.size).toBe(4);
+  });
+
+  it("follows the model's leading and standing legs, independent of the camera", () => {
+    const march = lessons.find((l) => l.id === "march")!;
+    for (const i of [1, 3]) {
+      const pose = movementRig(atlas.bind, march.id, march.frames[i]);
+      const leftLift = pose.kneeL.position.y > pose.kneeR.position.y;
+      expect(phaseAnatomy(march, i).structures.map((s) => s.name)).toEqual([
+        "Iliacus muscle · " + (leftLift ? "Left" : "Right"),
+        "Gluteus medius muscle · " + (leftLift ? "Right" : "Left")
+      ]);
+    }
+    const split = lessons.find((l) => l.id === "split")!;
+    for (const i of [0, 1, 2]) {
+      const pose = movementRig(atlas.bind, split.id, split.frames[i]);
+      expect(pose.ankleR.position.z).toBeGreaterThan(pose.ankleL.position.z);
+      const [front, rear] = phaseAnatomy(split, i).structures;
+      expect(front.name).toMatch(/ · Right$/);
+      expect(rear.name).toMatch(/ · Left$/);
+    }
+  });
+
+  it("preserves the sequence of visible actions in the swing and push press", () => {
+    const swing = lessons.find((l) => l.id === "swing")!;
+    const top = movementRig(atlas.bind, swing.id, swing.frames[2]);
+    const fall = movementRig(atlas.bind, swing.id, swing.steps[3][0] + 0.05);
+    expect(fall.wristR.position.y).toBeLessThan(top.wristR.position.y);
+    expect(fall.hipR.position.z).toBeCloseTo(top.hipR.position.z, 2);
+
+    const push = lessons.find((l) => l.id === "push")!;
+    const dipAt = push.steps[1][0];
+    const risingAt = dipAt + 0.06;
+    const dip = movementRig(atlas.bind, push.id, dipAt);
+    const rising = movementRig(atlas.bind, push.id, risingAt);
+    expect(rising.kneeR.position.z).toBeLessThan(dip.kneeR.position.z);
+    const initial = jointSample(push, dip, dipAt).angle;
+    expect(Math.abs(jointSample(push, rising, risingAt).angle - initial)).toBeLessThan(3);
   });
 });

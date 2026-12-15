@@ -1,3 +1,5 @@
+import { anatomyLabel } from "../lib/anatomyLabels";
+import { specimenYaw } from "../lib/studyFocus";
 import { memo, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { Check, Download, LoaderCircle, Maximize, Minimize, Minus, Plus, RotateCcw } from "lucide-react";
 import type { AtlasPart, AtlasSelection } from "../lib/atlas";
@@ -54,12 +56,7 @@ function Scene({
     if (frame?.selection?.fromSearch) {
       // Start on the selected side. Anterior and posterior structures
       // need different views to avoid hiding the target behind bone.
-      const posterior =
-        /glute|biceps femoris|semitendinosus|semimembranosus|latissimus|trapezius|scapula|spinalis|sacrum|gastrocnemius|calcaneal|soleus/i.test(
-          structure
-        );
-      const sign = structure.endsWith("Left") ? 1 : -1;
-      setView({ ...home, yaw: sign * (posterior ? 2.43 : 0.77) });
+      setView({ ...home, yaw: specimenYaw(structure) });
     }
   }
   const [expanded, setExpanded] = useState(false);
@@ -182,9 +179,14 @@ function Scene({
       />
       {structure && (
         <div className="structure-label">
-          <span role="status">{structure}</span>
-          <button type="button" onClick={() => setView({ ...view, zoom: view.zoom >= 2.5 ? 1 : 3 })}>
-            {view.zoom >= 2.5 ? "Fit" : "Inspect"}
+          <span role="status">{anatomyLabel(structure)}</span>
+          <button
+            type="button"
+            onClick={() =>
+              setView({ ...view, zoom: view.zoom > 1.8 ? 1 : (stage.current?.zoomFor(structure) ?? 3) })
+            }
+          >
+            {view.zoom > 1.8 ? "Fit" : "Inspect"}
           </button>
           <button
             type="button"
@@ -218,7 +220,7 @@ function Scene({
                   type="button"
                   aria-pressed={view.yaw === yaw}
                   aria-label={label === "¾" ? "Three-quarter view" : label + " view"}
-                  onClick={() => setView({ ...home, yaw, pitch: yaw === home.yaw ? home.pitch : 0.04 })}
+                  onClick={() => setView({ ...view, yaw, pitch: yaw === home.yaw ? home.pitch : 0.04 })}
                 >
                   {label}
                 </button>
@@ -275,11 +277,11 @@ function Scene({
             <button
               type="button"
               aria-label="Zoom in"
-              disabled={view.zoom >= (structure ? 5 : 1.8)}
+              disabled={view.zoom >= (structure ? 48 : 1.8)}
               onClick={() =>
                 setView({
                   ...view,
-                  zoom: Math.min(structure ? 5 : 1.8, view.zoom + (view.zoom >= 1.8 ? 0.5 : 0.2))
+                  zoom: Math.min(structure ? 48 : 1.8, view.zoom + (view.zoom >= 1.8 ? view.zoom * 0.2 : 0.2))
                 })
               }
             >
@@ -293,7 +295,10 @@ function Scene({
               aria-label="Zoom out"
               disabled={view.zoom <= 0.8}
               onClick={() =>
-                setView({ ...view, zoom: Math.max(0.8, view.zoom - (view.zoom > 2 ? 0.5 : 0.2)) })
+                setView({
+                  ...view,
+                  zoom: Math.max(0.8, view.zoom - (view.zoom > 2 ? view.zoom * 0.17 : 0.2))
+                })
               }
             >
               <Minus />

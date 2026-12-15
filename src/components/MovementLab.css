@@ -53,7 +53,7 @@
 .timeline,
 .cue-line,
 .phase-buttons,
-.model-pin span,
+.model-pin button,
 .pick-card button {
   display: flex;
   align-items: center;
@@ -485,8 +485,9 @@
   width: calc(var(--rise) * 1.414);
   transform: rotate(-45deg);
 }
-.model-pin span {
+.model-pin button {
   position: absolute;
+  min-height: 28px;
   font-size: clamp(12px, 1.15cqw, 16px);
   color: #eff4ee;
   letter-spacing: 0.01em;
@@ -498,7 +499,7 @@
   transform: translateY(-50%);
   left: calc(12px + var(--rise));
 }
-.model-pin span:before {
+.model-pin button:before {
   content: "";
   width: var(--len);
   background: #d9ff96c2;
@@ -507,19 +508,19 @@
 .model-pin.low:before {
   transform: rotate(45deg);
 }
-.model-pin.low span {
+.model-pin.low button {
   top: calc(12px + var(--rise));
 }
 .model-pin.pin-0:before {
   transform: rotate(135deg);
 }
-.pin-0 span {
+.pin-0 button {
   right: calc(12px + var(--rise));
   left: auto;
   flex-direction: row-reverse;
   top: calc(12px + var(--rise));
 }
-.model-pin:hover span {
+.model-pin:hover button {
   color: var(--accent);
 }
 .pick-card {
@@ -917,17 +918,17 @@
     --len: 12px;
     --rise: 20px;
   }
-  .model-pin span {
+  .model-pin button {
     font-size: 10px;
     gap: 4px;
     background: #0e1214a3;
     border-radius: 5px;
     padding: 4px;
   }
-  .model-pin span:before {
+  .model-pin button:before {
     display: none;
   }
-  .model-pin.pin-1 span {
+  .model-pin.pin-1 button {
     translate: min(0px, calc(100cqw - 56px - var(--anchor) - var(--rise) - 100%)) 0;
     top: calc(12px - var(--rise));
     left: calc(12px + var(--rise));
@@ -935,7 +936,7 @@
   .model-pin.low:before {
     transform: rotate(-45deg);
   }
-  .model-pin.pin-0 span {
+  .model-pin.pin-0 button {
     right: calc(12px + var(--rise));
     translate: max(0px, calc(100% + var(--rise) + 5cqw + 5px - var(--anchor))) 0;
   }
@@ -1087,7 +1088,8 @@
 .peel {
   pointer-events: none;
 }
-.pin-field button {
+.pin-field :is(label, button) {
+  cursor: pointer;
   pointer-events: auto;
 }
 .peel .cut-line {
@@ -1604,5 +1606,205 @@
   .zoom-tools button {
     min-width: 26px;
     padding: 0 4px;
+  }
+}
+
+/* Phase anatomy shares the orbit, scrubber and screen coordinates of all
+   other layers. Keep the two labels tied to their corresponding surfaces. */
+.movement-stage.dissecting .pin-1 {
+  --accent: #72d4ff;
+}
+.dissecting .model-pin i {
+  box-shadow:
+    0 0 0 4px color-mix(in srgb, var(--accent) 25%, transparent),
+    0 0 0 1px #222c1b;
+}
+.dissecting .model-pin :is(i, button)::before,
+.dissecting .model-pin::before {
+  background: var(--accent);
+}
+.dissecting .model-pin button {
+  color: var(--accent);
+  text-shadow:
+    0 1px 4px #010202,
+    0 0 8px #010202;
+}
+.title-actions .specimen-picker {
+  color: var(--accent);
+  background: #101416f5;
+  font:
+    560 12px Inter,
+    sans-serif;
+  padding: 8px;
+  border: 1px solid #c1fa553a;
+  border-radius: 9px;
+  max-width: 161px;
+  pointer-events: auto;
+}
+.pick-card .bone-context {
+  flex: 0 0 36px;
+}
+.pick-card .bone-context[aria-pressed="true"] {
+  color: var(--accent);
+  background: #c1fa5515;
+}
+.pick-card .bone-context[aria-pressed="false"] {
+  color: #adb3b4;
+  opacity: 0.74;
+}
+.movement-stage .layers button {
+  height: clamp(43px, 6.45dvh, 68px);
+}
+@container (max-width: 900px) {
+  .movement-title .specimen-picker {
+    font-size: 11px;
+    padding: 7px 5px;
+    max-width: 140px;
+  }
+  .pick-card > div {
+    gap: 5px;
+  }
+  .movement-stage .layers button {
+    gap: 3px;
+  }
+}
+@container (max-width: 610px) {
+  .movement-stage .layers button {
+    height: clamp(35px, 5.05dvh, 54px);
+  }
+  .movement-title .specimen-picker {
+    font-size: 10.5px;
+    padding: 5px 4px;
+    max-width: 130px;
+  }
+  .anatomy-cue {
+    font-size: 11.5px;
+    min-height: 43px;
+    line-height: 1.32;
+  }
+  .pick-card .bone-context {
+    flex-basis: 31px;
+  }
+}
+@media (max-height: 750px) {
+  .movement-stage .layers button {
+    height: 4.8dvh;
+    min-height: 35px;
+    gap: 1px;
+  }
+  .movement-stage .layers button svg {
+    width: 17px;
+    height: 17px;
+  }
+  .movement-stage .layers {
+    top: 51%;
+  }
+}
+
+.title-actions .focus-pair {
+  background: #101416f5;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  margin-left: -10px;
+  border-radius: 9px;
+  border: 1px solid var(--edge);
+}
+.title-actions .focus-pair[aria-pressed="true"] {
+  background: #1b2212;
+  color: var(--accent);
+}
+.pair-key {
+  position: absolute;
+  display: flex;
+  bottom: 72px;
+  left: 50%;
+  transform: translateX(-50%);
+  border-radius: 11px;
+  background: #101416ec;
+  border: 1px solid var(--edge);
+  padding: 0 6px;
+}
+.pair-key button {
+  font-size: 12px;
+  font-weight: 560;
+  white-space: nowrap;
+  color: var(--accent);
+  padding: 10px;
+}
+.pair-key button:hover {
+  text-decoration: underline;
+}
+.pair-key .isolate-pair {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-left: 4px;
+  border-left: 1px solid var(--edge);
+  color: white;
+}
+.pair-key button:not(.isolate-pair):before {
+  content: "";
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 7px;
+  background: var(--accent);
+  border-radius: 50%;
+}
+@container (max-width: 950px) {
+  .title-actions .focus-pair {
+    margin-left: -4px;
+    width: 29px;
+    height: 29px;
+  }
+}
+@container (max-width: 610px) {
+  .pair-key .isolate-pair span {
+    display: none;
+  }
+  .pair-key {
+    bottom: 48px;
+  }
+  .pair-key button {
+    font-size: 10.5px;
+    padding: 8px 6px;
+  }
+  .title-actions .focus-pair {
+    width: 26px;
+    height: 26px;
+  }
+  .movement-title .specimen-picker {
+    max-width: 122px;
+  }
+}
+
+.close-study .movement-title h1 {
+  text-shadow: 0 1px 8px #0d1519ac;
+}
+.close-study .movement-title:before {
+  content: "";
+  position: absolute;
+  inset: -65% -28% -44% -55%;
+  background: radial-gradient(ellipse at 37% 48%, #0c1012f7, #0c101289 45%, transparent 72%);
+  z-index: -1;
+}
+.close-study .bend-graph {
+  background: #0d1114c9;
+  padding: 8px;
+  border-radius: 10px;
+}
+@container (max-width: 610px) {
+  .close-study .movement-title:before {
+    inset: -50% -25% -30% -55%;
+  }
+  .close-study .bend-graph {
+    padding: 3px;
+  }
+  .pair-key {
+    padding: 0 3px;
+  }
+  .pair-key button {
+    padding: 8px 5px;
   }
 }

@@ -43,6 +43,38 @@ describe("study links", () => {
       expect(parsed).toMatchObject(props);
     }
   });
+  it("restores a close-up inside a dissection and excludes irrelevant settings", () => {
+    const name = "Infraspinatus muscle · Left";
+    const link = studyLink("https://example.org/", {
+      ...base,
+      view: { ...home, zoom: 7 },
+      selection: { name, kind: "muscles", isolated: true, hideBones: true },
+      layer: "dissect",
+      specimen: "cuff"
+    });
+    expect(readStudy(new URL(link).search)).toMatchObject({
+      layer: "dissect",
+      specimen: "cuff",
+      part: name,
+      hideBones: true,
+      isolated: true,
+      view: { zoom: 7 }
+    });
+    const focus = studyLink("https://example.org/", {
+      ...base,
+      view: { ...home, zoom: 4.2 },
+      layer: "dissect",
+      specimen: "rotators",
+      pairOnly: true
+    });
+    expect(readStudy(new URL(focus).search)).toMatchObject({
+      specimen: "rotators",
+      pairOnly: true,
+      view: { zoom: 4.2 }
+    });
+    expect(readStudy("?zoom=42&bones=0")).toMatchObject({ hideBones: false, view: home });
+    expect(studyLink("https://example.org/", { ...base, specimen: "cuff" })).not.toContain("group=");
+  });
   it("discards invalid exercise, time and camera values", () => {
     expect(readStudy("?exercise=missing&at=1.1&yaw=NaN&pitch=-3&zoom=Infinity&cut=&spread=10")).toMatchObject(
       { index: 0, layer: null, time: 0.57, view: home, cut: 0.5, spread: 0.67 }

@@ -27,7 +27,10 @@ import {
   Layers,
   Maximize,
   Minimize,
+  Microscope,
   Minus,
+  ZoomIn,
+  ZoomOut,
   Pause,
   Play,
   Plus,
@@ -46,7 +49,8 @@ import { lessons, teachingPins, stepAt, type Movement } from "../lib/movements";
 import type { AtlasPart, AtlasSelection } from "../lib/atlas";
 import type { createStage } from "../lib/athleteScene";
 import { BendChart, Library, Sequence } from "./StudyPanels";
-import { cover, pad, paintBend, study } from "./studyDisplay";
+import { cover, pad, paintBend, study as phaseImage } from "./studyDisplay";
+import { dissectionAt, specimenKey, specimens, specimenYaw } from "../lib/studyFocus";
 import { useOrbit } from "./useOrbit";
 import { home, views, readStudy, studyLink } from "../lib/studyLink";
 import { AtlasFinder } from "./AtlasFinder";
@@ -58,6 +62,7 @@ const layers = [
   ["athlete", "Body", UserRound],
   ["muscles", "Muscles", BicepsFlexed],
   ["skeleton", "Bones", Bone],
+  ["dissect", "Dissect", Microscope],
   ["peel", "Peel", Columns2],
   ["explode", "Explode", Layers]
 ] as const;
@@ -80,6 +85,8 @@ export function MovementLab({ Recorder, openSwing }: Props) {
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState(0.5);
   const [mode, setMode] = useState<Mode>(() => layers.find(([id]) => id === initial.layer)?.[0] ?? "muscles");
+  const [pairOnly, setPairOnly] = useState(initial.pairOnly);
+  const [specimen, setSpecimen] = useState(() => specimenKey(initial.specimen));
   const [spread, setSpread] = useState(initial.spread);
   const [trail, setTrail] = useState(initial.trail);
   const [pins, setPins] = useState(initial.pins);
@@ -87,7 +94,7 @@ export function MovementLab({ Recorder, openSwing }: Props) {
   const [status, setStatus] = useState<"loading" | "ready" | "fallback">("loading");
   const [catalog, setCatalog] = useState<AtlasPart[]>([]);
   const [selection, setSelection] = useState<AtlasSelection | null>(null);
-  const orbit = useOrbit(initial.view, !!selection);
+  const orbit = useOrbit(initial.view, selection ? 48 : mode === "dissect" ? 8 : 1.8);
   const { view, setView, zoom } = orbit;
   const [download, setDownload] = useState("");
   const [record, setRecord] = useState(false);
@@ -101,48 +108,74 @@ export function MovementLab({ Recorder, openSwing }: Props) {
   const chart = useRef<HTMLButtonElement>(null);
   const restorePart = useRef(initial.part);
   const guide = useRef<SVGSVGElement>(null);
-  const pinRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  const pinRefs = useRef<(HTMLLabelElement | null)[]>([]);
   const phase = stepAt(movement, time);
   const ready = status === "ready";
 
   const phaseIndex = movement.steps.findIndex((step) => step === phase);
-  const active = mode === "peel" || mode === "explode" ? "muscles" : mode;
+  const active =
+    mode === "dissect"
+      ? selection?.kind === "bones"
+        ? "skeleton"
+        : "muscles"
+      : mode === "peel" || mode === "explode"
+        ? "muscles"
+        : mode;
+  const isolatePair = pairOnly && view.zoom > 1.3;
+  const study = useMemo(() => {
+    if (mode !== "dissect" || selection || !ready) return;
+    const pair = dissectionAt(movement, phaseIndex, specimen);
+    return isolatePair ? { ...pair, pairOnly: true } : pair;
+  }, [mode, selection, ready, movement, phaseIndex, specimen, isolatePair]);
   const labels = useMemo(
-    () => teachingPins(movement, phaseIndex, active === "skeleton"),
-    [movement, phaseIndex, active]
+    () => study?.structures ?? teachingPins(movement, phaseIndex, active === "skeleton"),
+    [movement, phaseIndex, active, study]
   );
+  const closePair = !!study && view.zoom > 1.3;
   const showPins =
-    pins && !trail && mode !== "peel" && ready && !selection && active !== "athlete" && view.zoom <= 1.3;
+    pins &&
+    !trail &&
+    mode !== "peel" &&
+    ready &&
+    !selection &&
+    active !== "athlete" &&
+    (view.zoom <= 1.3 || closePair);
+  const savedView = useRef<typeof home | null>(null);
   const clear = useCallback(() => {
+    const before = savedView.current;
+    savedView.current = null;
     setSelection(null);
-    setView((v) => ({ ...v, zoom: 1 }));
+    setView((v) => before ?? { ...v, zoom: 1 });
   }, [setView]);
   const choose = useCallback(
     (part: AtlasPart, isolated = true) => {
       setPlaying(false);
       setTrail(false);
-      setSelection({ ...part, isolated });
+      savedView.current ??= view;
+      setSelection({
+        ...part,
+        isolated,
+        hideBones: isolated && part.kind === "muscles" && selection?.hideBones
+      });
       if (isolated) {
-        setMode(part.kind === "bones" ? "skeleton" : "muscles");
-        const back =
-          /glute|biceps femoris|latissimus|trapezius|triceps|scapul|soleus|gastrocnemius|vertebra/i.test(
-            part.name
-          );
+        if (mode !== "dissect") setMode(part.kind === "bones" ? "skeleton" : "muscles");
         setView({
-          yaw: (part.name.endsWith("Left") ? 1 : -1) * (back ? 2.44 : 0.79),
+          yaw: specimenYaw(part.name),
           pitch: 0.09,
-          zoom: 2.45
+          zoom: stage.current?.zoomFor(part.name) ?? 2.45
         });
       } else setView((v) => ({ ...v, zoom: 1 }));
     },
-    [setView]
+    [mode, selection?.hideBones, setView, view]
   );
   const pick = useCallback(
     (next: number) => {
       const i = (next + lessons.length) % lessons.length;
       restorePart.current = null;
+      savedView.current = null;
       setPlaying(false);
       setIndex(i);
+      setPairOnly(false);
       setLoop(false);
       setTime(lessons[i].cover);
       setView(home);
@@ -178,8 +211,8 @@ export function MovementLab({ Recorder, openSwing }: Props) {
           if (!data.atlas) return fail();
           stage.current = createStage(el, data, false);
           const part = data.atlas.catalog.find((p) => p.name === restorePart.current);
-          if (part) setSelection({ ...part, isolated: initial.isolated });
-          else if (initial.view.zoom > 1.8) setView(home);
+          if (part) setSelection({ ...part, isolated: initial.isolated, hideBones: initial.hideBones });
+          else if (initial.view.zoom > (initial.layer === "dissect" ? 8 : 1.8)) setView(home);
           setCatalog(data.atlas.catalog);
           setStatus("ready");
         })
@@ -209,6 +242,7 @@ export function MovementLab({ Recorder, openSwing }: Props) {
       movement,
       progress: time,
       mode: active,
+      study,
       selection,
       playing,
       separation: mode === "explode" ? spread : 0,
@@ -236,7 +270,7 @@ export function MovementLab({ Recorder, openSwing }: Props) {
         text.textContent = joint + " " + angle + "°";
       }
     }
-    if (showPins)
+    if (showPins && !closePair)
       for (const [i, key] of labels.entries()) {
         const el = pinRefs.current[i];
         if (!key || !el) continue;
@@ -254,6 +288,7 @@ export function MovementLab({ Recorder, openSwing }: Props) {
     ready,
     view,
     active,
+    study,
     mode,
     selection,
     spread,
@@ -262,6 +297,7 @@ export function MovementLab({ Recorder, openSwing }: Props) {
     trail,
     playing,
     showPins,
+    closePair,
     layout
   ]);
   const first = loop ? phase[0] : 0;
@@ -301,6 +337,8 @@ export function MovementLab({ Recorder, openSwing }: Props) {
     const url = studyLink(location.href, {
       index,
       layer: mode,
+      specimen,
+      pairOnly: isolatePair,
       time,
       cut,
       spread,
@@ -338,7 +376,17 @@ export function MovementLab({ Recorder, openSwing }: Props) {
     pause();
     info.current?.showModal();
   }, [pause]);
+  const framePair = (pair: NonNullable<typeof study>, reorient = false) => {
+    const [first, second] = pair.structures;
+    const scale = (name: string) => stage.current?.zoomFor(name) ?? 2;
+    const yaw = reorient ? specimenYaw(first.name) : view.yaw;
+    const zoom = Math.min(6, scale(first.name), scale(second.name));
+    setView({ ...view, yaw, zoom });
+    setTrail(false);
+    setPins(true);
+  };
   const togglePath = () => {
+    savedView.current = null;
     clear();
     setTrail(!trail);
   };
@@ -418,7 +466,11 @@ export function MovementLab({ Recorder, openSwing }: Props) {
         <main id="lab" className="movement-workspace" ref={workspace}>
           <div
             className={
-              "movement-stage" + (selection ? " has-selection" : "") + (orbit.dragging ? " orbiting" : "")
+              "movement-stage" +
+              (study ? " dissecting" : "") +
+              (view.zoom > 1.3 ? " close-study" : "") +
+              (selection ? " has-selection" : "") +
+              (orbit.dragging ? " orbiting" : "")
             }
           >
             <Sequence dialog={sequence} movement={movement} phaseIndex={phaseIndex} seek={seek} />
@@ -452,7 +504,48 @@ export function MovementLab({ Recorder, openSwing }: Props) {
                   <GalleryHorizontal />
                   Sequence
                 </button>
-                {movement.id === "swing" &&
+                {study && (
+                  <select
+                    className="specimen-picker"
+                    aria-label="Dissection focus"
+                    value={specimen}
+                    onChange={(e) => {
+                      const key = specimenKey(e.target.value);
+                      setSpecimen(key);
+                      setPairOnly(false);
+                      if (key === "phase") setView(home);
+                      else framePair(specimens[key], true);
+                      setPins(true);
+                      setTrail(false);
+                    }}
+                  >
+                    <option value="phase">Phase anatomy</option>
+                    <optgroup label="Muscle groups">
+                      {Object.entries(specimens).map(([id, group]) => (
+                        <option value={id} key={id}>
+                          {group.title}
+                        </option>
+                      ))}
+                    </optgroup>
+                  </select>
+                )}
+                {study && (
+                  <button
+                    className="focus-pair"
+                    aria-label="Focus anatomy pair"
+                    aria-pressed={closePair}
+                    title={closePair ? "Return to full pose" : "Follow both structures"}
+                    onClick={() => {
+                      setPairOnly(false);
+                      if (closePair) setView({ ...view, zoom: 1 });
+                      else framePair(study);
+                    }}
+                  >
+                    {closePair ? <ZoomOut /> : <ZoomIn />}
+                  </button>
+                )}
+                {!study &&
+                  movement.id === "swing" &&
                   (openSwing ? (
                     <button onClick={openSwing}>
                       Swing lab <ArrowUpRight />
@@ -533,7 +626,7 @@ export function MovementLab({ Recorder, openSwing }: Props) {
                 if (!orbit.end(e)) return;
                 const name = stage.current?.identify(e.clientX, e.clientY);
                 const part = catalog.find((p) => p.name === name);
-                if (part) choose(part, false);
+                if (part) choose(part, !!study);
                 else clear();
               }}
               onPointerCancel={orbit.end}
@@ -569,7 +662,7 @@ export function MovementLab({ Recorder, openSwing }: Props) {
             {/* Keep the study visible until Three has drawn its first frame. */}
             <div className="cover-fallback">
               <img
-                src={status === "fallback" ? study(movement.id, phaseIndex) : cover(movement)}
+                src={status === "fallback" ? phaseImage(movement.id, phaseIndex) : cover(movement)}
                 alt={movement.title + " · " + phase[1]}
                 fetchPriority="high"
               />
@@ -577,25 +670,57 @@ export function MovementLab({ Recorder, openSwing }: Props) {
                 {status === "fallback" ? "Four-phase playback · 3D unavailable" : "Loading 3D…"}
               </span>
             </div>
-            {showPins && (
+            {showPins && closePair && (
+              <div className="pair-key">
+                {study.structures.map((item, i) => (
+                  <button
+                    key={item.name}
+                    className={"pin-" + i}
+                    onClick={() => {
+                      const part = catalog.find((p) => p.name === item.name);
+                      if (part) choose(part);
+                    }}
+                  >
+                    {item.label}
+                  </button>
+                ))}
+                <button
+                  className="isolate-pair"
+                  aria-label="Isolate pair"
+                  aria-pressed={isolatePair}
+                  title={isolatePair ? "Restore surrounding anatomy" : "Show only these two structures"}
+                  onClick={() => setPairOnly(!isolatePair)}
+                >
+                  {isolatePair ? <Layers size={15} /> : <ScanLine size={15} />}
+                  <span>{isolatePair ? "In context" : "Isolate pair"}</span>
+                </button>
+              </div>
+            )}
+            {showPins && !closePair && (
               <div className="pin-field">
                 {labels.map(
                   (key, i) =>
                     key && (
-                      <button
+                      <label
                         key={key.name}
                         ref={(el) => {
                           pinRefs.current[i] = el;
                         }}
-                        className={"model-pin pin-" + i + (movement.id === "swing" && i === 1 ? " low" : "")}
-                        onClick={() => {
-                          const part = catalog.find((p) => p.name === key.name);
-                          if (part) choose(part);
-                        }}
+                        className={
+                          "model-pin pin-" + i + (!study && movement.id === "swing" && i === 1 ? " low" : "")
+                        }
                       >
                         <i />
-                        <span>{key.label}</span>
-                      </button>
+                        <button
+                          aria-label={key.label}
+                          onClick={() => {
+                            const part = catalog.find((p) => p.name === key.name);
+                            if (part) choose(part);
+                          }}
+                        >
+                          {key.label}
+                        </button>
+                      </label>
                     )
                 )}
               </div>
@@ -607,8 +732,15 @@ export function MovementLab({ Recorder, openSwing }: Props) {
                     key={id}
                     aria-pressed={mode === id}
                     onClick={() => {
+                      savedView.current = null;
                       clear();
                       setMode(id);
+                      if (id === "dissect") {
+                        setTrail(false);
+                        setPins(true);
+                        setSpecimen("phase");
+                        setPairOnly(false);
+                      }
                     }}
                   >
                     <Icon />
@@ -639,7 +771,13 @@ export function MovementLab({ Recorder, openSwing }: Props) {
                   </span>
                 }
               >
-                <StructureStudy selection={selection} catalog={catalog} close={clear} choose={choose} />
+                <StructureStudy
+                  selection={selection}
+                  catalog={catalog}
+                  close={clear}
+                  choose={choose}
+                  toggleBones={() => setSelection({ ...selection, hideBones: !selection.hideBones })}
+                />
               </Suspense>
             )}
             {ready && !selection && <BendChart button={chart} active={trail} toggle={togglePath} />}
@@ -660,14 +798,20 @@ export function MovementLab({ Recorder, openSwing }: Props) {
                 </div>
                 <div className="zoom-tools">
                   <button
-                    aria-label={active === "skeleton" ? "Show bone labels" : "Show muscle labels"}
+                    aria-label={
+                      study
+                        ? "Show anatomy labels"
+                        : active === "skeleton"
+                          ? "Show bone labels"
+                          : "Show muscle labels"
+                    }
                     title="Anatomy labels"
                     aria-pressed={showPins}
                     onClick={() => {
                       setPins(!showPins);
                       setTrail(false);
                       if (mode === "peel" || mode === "athlete") setMode("muscles");
-                      clear();
+                      if (!study) clear();
                     }}
                   >
                     <Focus />
@@ -702,9 +846,9 @@ export function MovementLab({ Recorder, openSwing }: Props) {
             )}
           </div>
           <div className="transport">
-            <div className="cue-line">
+            <div className={"cue-line" + (study ? " anatomy-cue" : "")}>
               <strong>{phase[1]}</strong>
-              <span>{phase[2]}</span>
+              <span>{study?.explanation ?? phase[2]}</span>
               <button
                 aria-label="Loop current phase"
                 title="Loop current phase"
@@ -756,7 +900,7 @@ export function MovementLab({ Recorder, openSwing }: Props) {
                       aria-pressed={name === phase[1]}
                       onClick={() => seek(movement.frames[i])}
                     >
-                      <img alt="" width="48" height="48" src={study(movement.id, i)} />
+                      <img alt="" width="48" height="48" src={phaseImage(movement.id, i)} />
                       <span>{name}</span>
                     </button>
                   ))}
@@ -788,14 +932,19 @@ export function MovementLab({ Recorder, openSwing }: Props) {
           a model joint angle from straight. The march traces the right knee.
         </p>
         <p>
+          Dissect follows two landmarks in each phase. Lime and blue match the labels. Choose a group to
+          follow it through the lift. The magnifier frames both landmarks. Isolate pair hides their
+          neighbours. Select one muscle and toggle the bone icon to see it on its own.
+        </p>
+        <p>
           Use 1–4 to jump to a phase. Focus the model and use the arrows to rotate, + or − to zoom, and Space
           to play. The curve shows model bend from straight. Hip and knee use a side projection. Elbow bend
           uses the full 3D angle.
         </p>
         <p>
-          Each demonstration shows one variation. Labels mark illustrative structures, not measured
-          activation. Separated muscles are displaced for study. Use a comfortable range and learn unfamiliar
-          lifts with a qualified coach.
+          Each demonstration shows one variation. Colours and labels identify structures. They do not indicate
+          muscle activation. Separated muscles are displaced for study. Use a comfortable range and learn
+          unfamiliar lifts with a qualified coach.
         </p>
         {Recorder && (
           <p>

@@ -3,6 +3,8 @@ import type { Object3D, OrthographicCamera, Scene, WebGLRenderer } from "three";
 
 import type { MotionSample } from "./repReview";
 import type { AtlasSelection } from "./atlas";
+import { anatomyLabel } from "./anatomyLabels";
+import type { Dissection } from "./studyFocus";
 import { anatomyNote } from "./anatomyNotes";
 
 export type PoseCaption = {
@@ -10,6 +12,7 @@ export type PoseCaption = {
   example: boolean;
   selection?: AtlasSelection | null;
   closeUp: boolean;
+  study?: Dissection;
 } & (
   | { sample: MotionSample; lesson?: never }
   | {
@@ -182,13 +185,36 @@ function captionStudy(ctx: CanvasRenderingContext2D, caption: PoseCaption) {
   if (selection) {
     const note = anatomyNote(selection.name);
     label(selection.isolated ? "ISOLATED STRUCTURE" : "SELECTED STRUCTURE", 685, 34, lime);
-    const [name, side] = selection.name.split(" · ");
+    const [name, side] = anatomyLabel(selection.name).split(" · ");
     const y = paragraph(side ? side + " " + name[0].toLowerCase() + name.slice(1) : name, 792, 77, true);
     if (note) paragraph(note.action, y + 95, 43);
   }
+  if (caption.study && !selection) {
+    const { structures, title, explanation } = caption.study;
+    label(title.toUpperCase(), 632, 36, lime);
+    const end = paragraph(explanation, 737, 44);
+    let y = end + 115;
+    for (const [i, part] of structures.entries()) {
+      const color = i === 0 ? lime : "#72d4ff";
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.arc(125, y - 11, 12, 0, 2 * Math.PI);
+      ctx.fill();
+      const [anatomy, side] = anatomyLabel(part.name).split(" · ");
+      ctx.font = "550 39px Inter, sans-serif";
+      ctx.fillText((side ?? "") + " " + anatomy[0].toLowerCase() + anatomy.slice(1), 160, y, 836);
+      y += 83;
+    }
+  }
   if (!sample) {
     label(
-      caption.cut ? "MUSCLE & BONE" : caption.separated ? "EXPLODED VIEW" : "MOVEMENT STUDY",
+      caption.study?.pairOnly
+        ? "ISOLATED PAIR"
+        : caption.cut
+          ? "MUSCLE & BONE"
+          : caption.separated
+            ? "EXPLODED VIEW"
+            : "MOVEMENT STUDY",
       1440,
       36,
       lime

@@ -4,9 +4,11 @@ import { swingSample } from "./swingExample";
 import type { Movement, MovementId } from "./movements";
 
 const X = new Vector3(1, 0, 0);
+const Y = new Vector3(0, 1, 0);
 const Z = new Vector3(0, 0, 1);
 const rad = Math.PI / 180;
 const pitch = (a: number) => new Quaternion().setFromAxisAngle(X, a * rad);
+const yaw = (a: number) => new Quaternion().setFromAxisAngle(Y, a * rad);
 const roll = (a: number) => new Quaternion().setFromAxisAngle(Z, a * rad);
 const { lerp, smoothstep } = MathUtils;
 const delta = (to: Vector3, from: Vector3) => to.clone().sub(from);
@@ -34,16 +36,7 @@ function stance(b: BindPose, shin: number, thigh: number, lean: number, width: n
   );
 }
 
-function arm(
-  b: BindPose,
-  r: Rig,
-  s: Side,
-  upper: number,
-  lower: number,
-  elbowX: number,
-  wristX: number,
-  twist = 0
-) {
+function arm(b: BindPose, r: Rig, s: Side, upper: number, lower: number, elbowX: number, wristX: number) {
   const sign = s === "L" ? 1 : -1;
   const shoulder = r[`shoulder${s}`];
   const humerus = delta(b[`elbow${s}`], b[`shoulder${s}`]);
@@ -54,26 +47,87 @@ function arm(
   r[`elbow${s}`] = { position: elbow, rotation };
   r[`wrist${s}`] = {
     position: along(elbow, forearm, rotation),
-    rotation: pitch(-lower).multiply(roll(sign * twist))
+    rotation: pitch(-lower)
   };
 }
+// Grip-axis offset from the wrist, in metres, shared by the two models.
+// See the curled finger chains in scripts/build-atlas.py.
+const gripOffset = new Vector3(0, -0.088, -0.027);
+
 function palm(r: Rig, s: Side) {
   const w = r[`wrist${s}`];
-  return along(w.position, new Vector3(0, -0.088, -0.027), w.rotation);
+  return along(w.position, gripOffset.clone(), w.rotation);
 }
-function grip(r: Rig, single = false) {
+
+function grip(r: Rig) {
   r.handle = {
-    position: single ? palm(r, "R") : palm(r, "R").lerp(palm(r, "L"), 0.5),
+    position: palm(r, "R").lerp(palm(r, "L"), 0.5),
     rotation: new Quaternion()
   };
   return r;
 }
 
+// The curled hand encloses a cylinder along its local X axis. Turn that
+// axis with the handle, keeping the hand aligned to the forearm instead
+// of rotating the knuckles through the iron.
+function carry(r: Rig) {
+  const forearm = delta(r.wristR.position, r.elbowR.position);
+  const incline = Math.atan2(forearm.x, -forearm.y);
+  const bar = yaw(-90);
+  r.wristR.rotation = roll(incline / rad).multiply(bar);
+  r.handle = { position: palm(r, "R"), rotation: bar };
+  return r;
+}
+
+// Brace the free fist on the front of the thigh, just above the knee.
+// Solve both projected arm lengths for this target on each model. The
+// fixed grip extends beyond the wrist and sits behind the knuckle line.
+function braceRow(b: BindPose, r: Rig) {
+  const knee = r.kneeL.position;
+  const thigh = delta(r.hipL.position, knee);
+  const normal = new Vector3(0, -thigh.z, thigh.y).normalize();
+  const target = knee.clone().addScaledVector(thigh, 0.25).addScaledVector(normal, 0.102);
+  const shoulder = r.shoulderL.position;
+  const elbowX = 0.238;
+  const u = Math.sqrt(b.elbowL.distanceToSquared(b.shoulderL) - (elbowX - shoulder.x) ** 2);
+  const lower = Math.sqrt(b.wristL.distanceToSquared(b.elbowL) - (elbowX - target.x) ** 2);
+  const v = Math.hypot(lower - gripOffset.y, gripOffset.z);
+  const reach = delta(target, shoulder);
+  const d = Math.hypot(reach.y, reach.z);
+  const a = Math.atan2(reach.z, -reach.y);
+  const angle = (l: number, opposite: number) =>
+    Math.acos(MathUtils.clamp((l * l + d * d - opposite * opposite) / (2 * l * d), -1, 1));
+  arm(
+    b,
+    r,
+    "L",
+    (a - angle(u, v)) / rad,
+    (a + angle(v, u) + Math.atan2(-gripOffset.z, lower - gripOffset.y)) / rad,
+    elbowX,
+    target.x
+  );
+}
+
 function goblet(b: BindPose, r: Rig, lean: number) {
-  for (const s of ["R", "L"] as const) arm(b, r, s, 20 - lean, 152 - lean, 0.205, 0.198, -90);
+  const tilt = lean - 20;
+  // Centre and tangent fitted to the section of each curved horn inside
+  // the fingers. The tilted bell stays in the same frame as the chest.
+  const hornWidth = 0.1125;
+  const hornDrop = 0.0645;
+  for (const s of ["R", "L"] as const) {
+    const sign = s === "L" ? 1 : -1;
+    const hand = pitch(tilt)
+      .multiply(roll(-sign * 14))
+      .multiply(pitch(-90))
+      .multiply(yaw(sign * 90))
+      .multiply(pitch(7));
+    const reach = gripOffset.clone().applyQuaternion(hand);
+    arm(b, r, s, 4 - lean, 133 - lean, 0.188, hornWidth - sign * reach.x);
+    r[`wrist${s}`].rotation = hand;
+  }
   grip(r);
-  // The hands wrap around the horns below the transverse handle.
-  r.handle.position.y += 0.06;
+  r.handle.rotation = pitch(tilt);
+  r.handle.position.add(new Vector3(0, hornDrop, 0).applyQuaternion(r.handle.rotation));
   return r;
 }
 
@@ -127,7 +181,7 @@ function march(b: BindPose, t: number) {
   for (const joint of Object.values(r)) joint.position.y += offset;
   arm(b, r, "R", 0, 0, 0.255 - shift, 0.325 - shift);
   arm(b, r, "L", -lift * 18, 18 - lift * 20, 0.25 + shift, 0.3 + shift);
-  return grip(r, true);
+  return carry(r);
 }
 
 function hingeLift(b: BindPose, depth: number, romanian: boolean) {
@@ -188,9 +242,9 @@ export function movementRig(b: BindPose, id: MovementId, t: number): Rig {
     }
     case "row": {
       const r = stance(b, 8, 40, 54, 0.125);
-      arm(b, r, "L", -19, -29, 0.205, 0.2);
+      braceRow(b, r);
       arm(b, r, "R", -82 * depth, 4 + 12 * depth, 0.29, 0.378);
-      return grip(r, true);
+      return carry(r);
     }
     case "press":
     case "push": {
@@ -204,20 +258,21 @@ export function movementRig(b: BindPose, id: MovementId, t: number): Rig {
         "R",
         lerp(42, 176, extend),
         lerp(172, 180, extend),
-        0.235 + 0.104 * Math.sin(Math.PI * extend),
-        lerp(0.17, 0.215, extend)
+        0.21 + 0.063 * Math.sin(Math.PI * extend),
+        lerp(0.19, 0.205, extend) + 0.05 * Math.sin(Math.PI * extend)
       );
-      grip(r, true);
-      // Keep the iron outside the forearm throughout the press, including
-      // the lateral sweep of the elbow. The handle pivots in the palm.
-      const downArm = delta(r.elbowR.position, r.handle.position).normalize();
-      const outward = X.clone().negate().projectOnPlane(downArm).normalize();
-      const up = downArm
-        .clone()
-        .multiplyScalar(-Math.cos(49 * rad))
-        .addScaledVector(outward, -Math.sin(49 * rad));
-      const bar = downArm.clone().cross(outward).normalize();
-      r.handle.rotation.setFromRotationMatrix(new Matrix4().makeBasis(bar, up, bar.clone().cross(up)));
+      // Both the grip and the bell pivot about the same bar axis. Set
+      // their pitches independently in the forearm frame so the weight
+      // stays outside the wrist as the elbow moves out and back in.
+      const down = delta(r.elbowR.position, r.wristR.position).normalize();
+      const outward = X.clone().negate().projectOnPlane(down).normalize();
+      const bar = down.clone().cross(outward).normalize();
+      const frame = new Matrix4().makeBasis(bar, down, outward);
+      r.wristR.rotation.setFromRotationMatrix(frame).multiply(pitch(-16));
+      r.handle = {
+        position: palm(r, "R"),
+        rotation: new Quaternion().setFromRotationMatrix(frame).multiply(pitch(-128))
+      };
       return r;
     }
   }

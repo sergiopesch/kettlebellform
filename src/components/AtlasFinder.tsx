@@ -1,6 +1,8 @@
 import { useMemo, useRef, useState } from "react";
-import { BicepsFlexed, Bone, ChevronRight, Search, X } from "lucide-react";
+import { BicepsFlexed, Bone, ChevronDown, ChevronRight, Search, X } from "lucide-react";
 import type { AtlasPart } from "../lib/atlas";
+import { anatomyLabel } from "../lib/anatomyLabels";
+import { emptyFilters, filters, indexPart, matches } from "./atlasSearch";
 import "./AtlasFinder.css";
 
 type Props = {
@@ -27,27 +29,6 @@ function quickPicks(catalog: AtlasPart[]) {
   });
 }
 
-// Include familiar search terms, but show only names supplied by the atlas.
-const aliases: [RegExp, string][] = [
-  [/biceps femoris|semimembranosus|semitendinosus/i, "hamstrings"],
-  [/rectus femoris|vastus/i, "quadriceps quads"],
-  [/^gluteus/i, "glutes"],
-  [/^patella ·/i, "kneecap"],
-  [/^scapula ·/i, "shoulder blade"],
-  [/^latissimus dorsi/i, "lats"],
-  [/^calcaneal tendon/i, "achilles"]
-];
-
-function search(catalog: AtlasPart[], query: string) {
-  const terms = query.toLowerCase().match(/[a-z0-9]+/g) ?? [];
-  if (!terms.length) return query.trim() ? [] : catalog;
-  return catalog.filter(({ name }) => {
-    const alias = aliases.find(([pattern]) => pattern.test(name))?.[1] ?? "";
-    const text = name.toLowerCase() + " " + alias;
-    return terms.every((term) => text.includes(term));
-  });
-}
-
 const pageSize = 30;
 
 export function AtlasFinder({ catalog, onChoose, onOpen }: Props) {
@@ -58,8 +39,23 @@ export function AtlasFinder({ catalog, onChoose, onOpen }: Props) {
   const [limit, setLimit] = useState(pageSize);
   const [browse, setBrowse] = useState(false);
   const picks = useMemo(() => quickPicks(catalog), [catalog]);
-  const suggested = !browse && !query?.trim() && picks.length > 0;
-  const results = query === null ? [] : suggested ? picks : search(catalog, query);
+  const [selected, setSelected] = useState(emptyFilters);
+  const isOpen = query !== null;
+  const index = useMemo(() => (isOpen ? catalog.map(indexPart) : []), [catalog, isOpen]);
+  const filtered = !!query?.trim() || Object.values(selected).some(Boolean);
+  const suggested = !browse && !filtered && picks.length > 0;
+  const results = !isOpen ? [] : suggested ? picks : matches(index, query, selected);
+
+  function resetPage() {
+    setLimit(pageSize);
+    if (list.current) list.current.scrollTop = 0;
+  }
+
+  function reset() {
+    setQuery("");
+    setSelected(emptyFilters);
+    resetPage();
+  }
 
   function choose(part: AtlasPart) {
     dialog.current?.close();
@@ -76,10 +72,8 @@ export function AtlasFinder({ catalog, onChoose, onOpen }: Props) {
         aria-label="Find structure"
         onClick={() => {
           onOpen();
-          setQuery("");
+          reset();
           setBrowse(false);
-          setLimit(pageSize);
-          if (list.current) list.current.scrollTop = 0;
           dialog.current?.showModal();
           input.current?.focus();
         }}
@@ -112,8 +106,7 @@ export function AtlasFinder({ catalog, onChoose, onOpen }: Props) {
             value={query ?? ""}
             onChange={(event) => {
               setQuery(event.target.value);
-              setLimit(pageSize);
-              if (list.current) list.current.scrollTop = 0;
+              resetPage();
             }}
             onKeyDown={(event) => {
               if (event.nativeEvent.isComposing) return;
@@ -127,10 +120,44 @@ export function AtlasFinder({ catalog, onChoose, onOpen }: Props) {
             }}
           />
         </div>
+        <div className="atlas-filters">
+          {(Object.keys(filters) as (keyof typeof filters)[]).map((key) => {
+            const { label, options } = filters[key];
+            return (
+              <label key={key} data-active={!!selected[key]}>
+                <select
+                  aria-label={"Filter by " + key}
+                  value={selected[key]}
+                  onChange={(event) => {
+                    setSelected({ ...selected, [key]: event.target.value });
+                    resetPage();
+                  }}
+                >
+                  <option value="">{label}</option>
+                  {options.map((option) => (
+                    <option key={option}>{option}</option>
+                  ))}
+                </select>
+                <ChevronDown size={14} aria-hidden="true" />
+              </label>
+            );
+          })}
+        </div>
         <div className="atlas-summary">
           <span role="status">
             {suggested ? "Quick picks" : results.length + (results.length === 1 ? " match" : " matches")}
           </span>
+          {filtered && (
+            <button
+              type="button"
+              onClick={() => {
+                reset();
+                input.current?.focus();
+              }}
+            >
+              Clear all
+            </button>
+          )}
           {suggested && (
             <button
               type="button"
@@ -157,11 +184,14 @@ export function AtlasFinder({ catalog, onChoose, onOpen }: Props) {
         >
           {results.slice(0, limit).map((part) => {
             const Icon = part.kind === "bones" ? Bone : BicepsFlexed;
+            const label = anatomyLabel(part.name);
+            const [name, side] = label.split(" · ");
             return (
               <li key={part.kind + part.name}>
-                <button type="button" onClick={() => choose(part)}>
-                  <Icon aria-hidden="true" size={17} />
-                  <span>{part.name}</span>
+                <button type="button" aria-label={label} onClick={() => choose(part)}>
+                  <Icon className={part.kind} aria-hidden="true" size={18} />
+                  <span>{name}</span>
+                  {side && <small>{side}</small>}
                   <ChevronRight aria-hidden="true" size={15} />
                 </button>
               </li>
@@ -174,7 +204,7 @@ export function AtlasFinder({ catalog, onChoose, onOpen }: Props) {
               </button>
             </li>
           )}
-          {!results.length && <li className="atlas-empty">Try a shorter name, like “glute” or “femur”.</li>}
+          {!results.length && <li className="atlas-empty">Try a shorter name or clear a filter.</li>}
         </ul>
       </dialog>
     </>

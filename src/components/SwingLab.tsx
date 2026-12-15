@@ -1,3 +1,4 @@
+import { anatomyLabel } from "../lib/anatomyLabels";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft,
@@ -256,8 +257,19 @@ export default function SwingLab({ reps = examples, onShowFrame, onExit }: LabPr
                   <span className="eyebrow">
                     {selection.kind === "bones" ? "Skeletal atlas" : "Muscle atlas"}
                   </span>
-                  <h3>{selection.name}</h3>
+                  <h3>{anatomyLabel(selection.name)}</h3>
                 </div>
+                {selection.isolated && selection.kind === "muscles" && (
+                  <button
+                    type="button"
+                    aria-label="Show skeleton"
+                    title={selection.hideBones ? "Show skeleton" : "Hide skeleton"}
+                    aria-pressed={!selection.hideBones}
+                    onClick={() => setSelection({ ...selection, hideBones: !selection.hideBones })}
+                  >
+                    <Bone aria-hidden="true" size={16} />
+                  </button>
+                )}
                 <button
                   type="button"
                   aria-pressed={selection.isolated}

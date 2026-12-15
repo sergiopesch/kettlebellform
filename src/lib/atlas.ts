@@ -1,4 +1,7 @@
 import * as T from "three";
+import { specimenZoom, tissueWindow } from "./dissection";
+import type { Dissection } from "./studyFocus";
+import { atlasJoints } from "./atlasJoints";
 import { tissueMaterial } from "./atlasMaterial";
 import atlasUrl from "../assets/atlas.bin?url";
 import type { BindPose, Rig } from "./athleteRig";
@@ -6,7 +9,7 @@ import type { BindPose, Rig } from "./athleteRig";
 // The Blender pipeline emits a local gzip stream with a length-prefixed
 // manifest. The source and exact layout are in scripts/build-atlas.py.
 export type AtlasPart = { name: string; kind: "bones" | "muscles" };
-export type AtlasSelection = AtlasPart & { isolated: boolean; fromSearch?: boolean };
+export type AtlasSelection = AtlasPart & { isolated: boolean; fromSearch?: boolean; hideBones?: boolean };
 
 type Surface = {
   kind: "bones" | "muscles";
@@ -85,6 +88,7 @@ export function decodeAtlas(buffer: ArrayBuffer) {
   const bind = Object.fromEntries(
     joints.map((name) => [name, new T.Vector3(...header.bind[name])])
   ) as BindPose;
+  const skinning = atlasJoints(bind, joints);
   const names = [""];
   const catalog: AtlasPart[] = [];
   const surfaces = header.surfaces.map(({ kind, parts, vertices: n, triangles }) => {
@@ -124,6 +128,7 @@ export function decodeAtlas(buffer: ArrayBuffer) {
     }[] = [];
     const point = new T.Vector3();
     for (const [name, count, faces] of parts) {
+      skinning.attach(name, start, start + count, position, ids, weights);
       // A vertex blended between bones stays inside the union of their
       // transformed bounds. Keep the ranges so a tap tests only nearby parts.
       const box = new T.Box3(),
@@ -149,9 +154,13 @@ export function decodeAtlas(buffer: ArrayBuffer) {
       if (/^(External|Internal) abdominal oblique muscle/.test(name)) {
         const direction = name.startsWith("External") ? 1 : -1;
         for (let i = start; i < start + count; i++) {
+          const x = Math.abs(position[3 * i]);
           const y = position[3 * i + 1] - 1;
-          uv[2 * i] = Math.abs(position[3 * i]) - direction * y * 0.52;
-          uv[2 * i + 1] = position[3 * i + 2] + direction * y * 0.63;
+          const z = position[3 * i + 2];
+          // U is depth and V is width across fibres. Turn the plane
+          // halfway around the flank so V works on the front and side.
+          uv[2 * i] = (x + z) * Math.SQRT1_2;
+          uv[2 * i + 1] = (x - z) * Math.SQRT1_2 - direction * y * 0.75;
         }
       }
       const label = displayName(name);
@@ -172,7 +181,7 @@ export function decodeAtlas(buffer: ArrayBuffer) {
     return { kind, geometry, bounds };
   });
   if (offset !== buffer.byteLength) throw new Error("Unexpected atlas data");
-  return { joints, bind, surfaces, names, catalog };
+  return { joints: skinning.joints, skinning, bind, surfaces, names, catalog };
 }
 
 export async function loadAtlas() {
@@ -186,15 +195,16 @@ type Atlas = ReturnType<typeof decodeAtlas>;
 
 export function createAtlas(atlas: Atlas, ghost: boolean) {
   const group = new T.Group();
-  const bones = atlas.joints.map((key) => {
+  const bones = atlas.skinning.pivots.map((pivot) => {
     const bone = new T.Bone();
-    bone.position.copy(atlas.bind[key]);
+    bone.position.copy(pivot);
     return bone;
   });
   group.add(...bones);
   group.updateMatrixWorld();
   const skeleton = new T.Skeleton(bones);
   const selected = { value: 0 };
+  const secondary = { value: 0 };
   const region = { value: 0 };
   // The source muscle and bone collections omit the globe. Small, schematic
   // eyes give the orbital muscles a neutral point of reference.
@@ -240,7 +250,7 @@ export function createAtlas(atlas: Atlas, ghost: boolean) {
           depthWrite: false,
           side: T.BackSide
         })
-      : tissueMaterial(kind === "bones", region, selected);
+      : tissueMaterial(kind === "bones", region, selected, secondary);
     // Keep comparison ranges separate from the primary model without
     // duplicating the underlying vertex or index buffers.
     let view = geometry;
@@ -257,9 +267,40 @@ export function createAtlas(atlas: Atlas, ghost: boolean) {
     // Poses are constrained by the rig. Use a conservative fixed sphere
     // to avoid skinning the entire atlas for every selection.
     mesh.boundingSphere = new T.Sphere(new T.Vector3(0, 1, 0), 3);
-    return { mesh, kind, bounds };
+    return { mesh, kind, bounds, source: view, all: bounds };
   });
   type Part = (typeof surfaces)[number]["bounds"][number];
+  const muscles = surfaces.find((s) => s.kind === "muscles")!;
+  const windows = new Map<typeof muscles, ReturnType<typeof tissueWindow<Part>>>();
+  let study: Dissection | undefined;
+  function expose(next?: Dissection) {
+    if (study === next) return;
+    study = next;
+    const names = next?.pairOnly ? next.structures.map((s) => s.name) : next?.visible;
+    const ids = new Set(names?.map((name) => atlas.names.indexOf(name)));
+    for (const surface of surfaces) {
+      if (next && (surface.kind === "muscles" || next.pairOnly)) {
+        let window = windows.get(surface);
+        if (!window) {
+          window = tissueWindow(surface.source, surface.all, atlas.names);
+          windows.set(surface, window);
+        }
+        surface.bounds = window.show(ids);
+        surface.mesh.geometry = window.view;
+      } else {
+        surface.mesh.geometry = surface.source;
+        surface.bounds = surface.all;
+      }
+    }
+  }
+  function zoomFor(name: string) {
+    const id = atlas.names.indexOf(name);
+    for (const surface of surfaces) {
+      const part = surface.all.find((p) => p.id === id);
+      if (part) return specimenZoom(part.box.getSize(new T.Vector3()).length());
+    }
+    return 1;
+  }
   const centres = new Map<number, number>();
   function centreVertex(mesh: T.SkinnedMesh, part: Part) {
     const cached = centres.get(part.id);
@@ -291,7 +332,7 @@ export function createAtlas(atlas: Atlas, ghost: boolean) {
   // Spread intact muscle meshes away from their nearest skeletal segment.
   // Work in bind space so skinning, ray picking and the 4K exporter agree.
   function prepareSpread() {
-    const { mesh, bounds } = surfaces.find((s) => s.kind === "muscles")!;
+    const { mesh, all: bounds } = muscles;
     const pos = mesh.geometry.getAttribute("position") as T.BufferAttribute;
     const original = pos.array.slice();
     const b = atlas.bind;
@@ -353,11 +394,7 @@ export function createAtlas(atlas: Atlas, ghost: boolean) {
   function update(rig: Rig, muscles: boolean, focus: number) {
     region.value = focus;
     eyes.visible = muscles;
-    bones.forEach((bone, i) => {
-      const joint = rig[atlas.joints[i]];
-      bone.position.copy(joint.position);
-      bone.quaternion.copy(joint.rotation);
-    });
+    atlas.skinning.update(rig, bones);
     for (const { mesh, kind } of surfaces)
       mesh.visible = muscles ? !ghost || kind === "muscles" : kind === "bones";
   }
@@ -367,10 +404,24 @@ export function createAtlas(atlas: Atlas, ghost: boolean) {
   // A muscle can be exposed over its bony landmarks by drawing just its
   // index range. No geometry is cut or displaced. Bone isolation removes
   // the remainder of the skeleton. Keep all transforms for phase playback.
-  function select(selection?: AtlasSelection | null) {
+  function select(selection?: AtlasSelection | null, focus?: Dissection) {
+    expose(selection ? undefined : focus);
+    secondary.value = 0;
+    if (study) {
+      currentId = 0;
+      picked = null;
+      eyes.visible = false;
+      selected.value = atlas.names.indexOf(study.structures[0].name);
+      secondary.value = atlas.names.indexOf(study.structures[1].name);
+      for (const surface of surfaces) {
+        surface.mesh.visible = surface.bounds.length > 0;
+        surface.source.setDrawRange(0, Infinity);
+      }
+      return;
+    }
     const id = selection ? atlas.names.indexOf(selection.name) : 0;
     if (id <= 0) {
-      if (currentId) clear();
+      if (currentId || selected.value) clear();
       return;
     }
     currentId = id;
@@ -381,6 +432,7 @@ export function createAtlas(atlas: Atlas, ghost: boolean) {
       const range = bounds.find((part) => part.id === id);
       if (range) {
         if (
+          isolated ||
           !picked ||
           picked.mesh !== mesh ||
           mesh.geometry.getAttribute("structure").getX(picked.vertex) !== id
@@ -391,11 +443,14 @@ export function createAtlas(atlas: Atlas, ghost: boolean) {
         mesh.geometry.setDrawRange(isolated ? range.start : 0, isolated ? range.count : Infinity);
       } else {
         mesh.geometry.setDrawRange(0, Infinity);
-        if (isolated) mesh.visible = !ghost && kind === "bones" && selection?.kind === "muscles";
+        if (isolated)
+          mesh.visible = !ghost && kind === "bones" && selection?.kind === "muscles" && !selection.hideBones;
       }
     }
   }
   function clear() {
+    expose();
+    secondary.value = 0;
     currentId = 0;
     selected.value = 0;
     picked = null;
@@ -463,7 +518,9 @@ export function createAtlas(atlas: Atlas, ghost: boolean) {
       }
     }
     candidates.sort((a, b) => a.distance - b.distance);
-    clear();
+    // A miss must leave a current dissection intact. The caller updates
+    // the view on a hit; just remember its anchor here.
+    let hitId = 0;
     for (const { mesh, part, distance } of candidates) {
       if (distance > nearest) break;
       const { position, skinIndex, skinWeight } = mesh.geometry.attributes;
@@ -494,15 +551,20 @@ export function createAtlas(atlas: Atlas, ghost: boolean) {
         if (d < near || d > nearest || clipped(mesh, point)) continue;
         nearest = d;
         picked = { mesh, vertex: indices[i] };
-        currentId = selected.value = id;
+        hitId = id;
       }
     }
-    return atlas.names[selected.value];
+    return atlas.names[hitId];
   }
   function anchor() {
+    if (study) {
+      group.updateMatrixWorld();
+      const [a, b] = study.structures.map((part) => landmark(part.name));
+      return a && b ? a.lerp(b, 0.5) : (a ?? b);
+    }
     if (!picked) return;
     group.updateMatrixWorld();
     return picked.mesh.getVertexPosition(picked.vertex, new T.Vector3());
   }
-  return { group, update, identify, clear, anchor, select, landmark, separate, reveal };
+  return { group, update, identify, clear, anchor, select, landmark, separate, reveal, zoomFor };
 }

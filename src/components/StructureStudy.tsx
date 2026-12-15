@@ -1,5 +1,6 @@
-import { ArrowLeftRight, ExternalLink, Focus, Scan, X } from "lucide-react";
+import { ArrowLeftRight, Bone, ExternalLink, Focus, Scan, X } from "lucide-react";
 import { memo } from "react";
+import { anatomyLabel } from "../lib/anatomyLabels";
 import { anatomyNote } from "../lib/anatomyNotes";
 import type { AtlasPart, AtlasSelection } from "../lib/atlas";
 
@@ -7,11 +8,13 @@ export const StructureStudy = memo(function StructureStudy({
   selection,
   catalog,
   choose,
+  toggleBones,
   close
 }: {
   selection: AtlasSelection;
   catalog: AtlasPart[];
   choose: (part: AtlasPart, isolated: boolean) => void;
+  toggleBones: () => void;
   close: () => void;
 }) {
   const note = anatomyNote(selection.name);
@@ -28,7 +31,7 @@ export const StructureStudy = memo(function StructureStudy({
         {selection.kind === "bones" ? "Skeleton" : "Soft tissue"}
         {side && "  /  " + side}
       </small>
-      <b>{name}</b>
+      <b>{anatomyLabel(name)}</b>
       {note && (
         <p>
           {note.action}{" "}
@@ -42,6 +45,17 @@ export const StructureStudy = memo(function StructureStudy({
           {isolated ? <Scan /> : <Focus />}
           {isolated ? "In context" : "Isolate"}
         </button>
+        {isolated && selection.kind === "muscles" && (
+          <button
+            className="bone-context"
+            title={selection.hideBones ? "Show skeleton" : "Hide skeleton"}
+            aria-label="Show skeleton"
+            aria-pressed={!selection.hideBones}
+            onClick={toggleBones}
+          >
+            <Bone />
+          </button>
+        )}
         {pair && (
           <button onClick={() => choose(pair, isolated)}>
             <ArrowLeftRight />

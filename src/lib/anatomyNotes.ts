@@ -1,3 +1,5 @@
+import { anatomyLabel } from "./anatomyLabels";
+
 // OpenStax, Anatomy and Physiology 2e. These references support the anatomy.
 // The swing observations are prompts to explore a model, never EMG estimates.
 const sections = {
@@ -28,6 +30,8 @@ function note(section: keyof typeof sections, names: string | string[], action: 
   const entry = { action, context, source };
   for (const name of typeof names === "string" ? [names] : names) {
     entries.set(name.toLowerCase(), entry);
+    const display = anatomyLabel(name);
+    if (display !== name) entries.set(display.toLowerCase(), entry);
   }
 }
 
@@ -44,19 +48,19 @@ export function anatomyNote(name: string): AnatomyNote | undefined {
 note(
   "lower",
   "Gluteus maximus muscle",
-  "Extends the hip, bringing the thigh and trunk back into line.",
+  "Extends the hip and helps turn the thigh outward.",
   "Watch the angle between thigh and trunk open as the hips move forward in the drive."
 );
 note(
   "lower",
   "Gluteus medius muscle",
-  "Moves the thigh out to the side and helps keep the pelvis level on one leg.",
+  "Moves the thigh sideways and helps keep the pelvis level over the standing leg.",
   "Turn to the back view to see its position above the hip. Stance width is built into the model."
 );
 note(
   "lower",
   "Gluteus minimus muscle",
-  "Helps move the thigh away from the midline at the hip.",
+  "Abducts the thigh and helps keep the pelvis level when standing on one leg.",
   "This deeper muscle sits beneath gluteus medius at the side of the pelvis."
 );
 note(
@@ -68,25 +72,31 @@ note(
 note(
   "lower",
   "Short head of biceps femoris",
-  "Starts on the thigh bone and helps bend the knee. It does not cross the hip.",
-  "Compare the two heads. Only the long head spans the joint that opens during the hip drive."
+  "Runs from femur to fibula and helps bend the knee. It does not cross the hip.",
+  "Compare the upper attachments. The long head starts on the pelvis, the short head on the femur."
 );
 note(
   "lower",
-  ["Semitendinosus muscle", "Semimembranosus muscle"],
-  "This inner hamstring helps extend the hip and flex the knee.",
-  "Follow the back of the thigh during the drive. Both joints straighten in this example."
+  "Semitendinosus muscle",
+  "Extends the hip and bends the knee. Its long tendon reaches the inner shin.",
+  "Trace the tendon past the inner knee to where it meets the tendons of gracilis and sartorius."
+);
+note(
+  "lower",
+  "Semimembranosus muscle",
+  "Extends the hip and bends the knee, attaching to the back of the inner tibia.",
+  "Look deep to semitendinosus for its broad upper tendon beside the sitting bone."
 );
 note(
   "lower",
   "Rectus femoris muscle",
-  "This quadriceps muscle straightens the knee and can flex the hip.",
-  "Trace it from the pelvis to the kneecap. Both joints change angle during the drive."
+  "The only quadriceps muscle to cross the hip. It flexes the hip and straightens the knee.",
+  "Trace it from the pelvis to the kneecap, then compare it with the deeper vastus intermedius."
 );
 note(
   "lower",
   "Vastus lateralis muscle",
-  "The outer quadriceps muscle pulls on the kneecap to straighten the knee.",
+  "The outer quadriceps muscle pulls through the kneecap to straighten the knee.",
   "Watch the angle between thigh and shin open as you move from backswing to finish."
 );
 note(
@@ -166,9 +176,15 @@ note(
 // Lower leg and foot
 note(
   "lower",
-  ["Medial head of gastrocnemius", "Lateral head of gastrocnemius"],
-  "Points the foot downward and helps bend the knee.",
-  "Follow this calf muscle across two joints as the knee straightens over a planted foot."
+  "Medial head of gastrocnemius",
+  "Starts above the inner knee. Helps bend the knee and point the foot downward.",
+  "Follow the inner calf toward the heel and compare its path with soleus, which begins below the knee."
+);
+note(
+  "lower",
+  "Lateral head of gastrocnemius",
+  "Starts above the outer knee. Helps bend the knee and point the foot downward.",
+  "Compare the two calf muscle heads as they converge toward the Achilles tendon."
 );
 note(
   "lower",
@@ -387,11 +403,19 @@ note(
 );
 note(
   "upper",
-  [
-    "Clavicular head of pectoralis major muscle",
-    "Sternocostal head of pectoralis major muscle",
-    "Abdominal part of pectoralis major muscle"
-  ],
+  "Clavicular head of pectoralis major muscle",
+  "Runs from the collarbone to the upper arm and helps lift the arm forward.",
+  "Compare its upper fibres with the lower fibres that reach the same upper arm bone."
+);
+note(
+  "upper",
+  "Sternocostal head of pectoralis major muscle",
+  "Can draw a raised arm back down and pull the upper arm across the chest.",
+  "Trace the fibres from the breastbone and rib cartilage toward the front of the shoulder."
+);
+note(
+  "upper",
+  "Abdominal part of pectoralis major muscle",
   "Helps draw the upper arm toward the body and rotate it inward.",
   "Follow the chest fibres to the upper arm. A two-hand grip brings both arms toward the midline."
 );
@@ -399,18 +423,18 @@ note(
   "upper",
   "Pectoralis minor muscle",
   "Runs from the ribs to the shoulder blade and can draw it forward and down.",
-  "The model moves the shoulder blade with the trunk, so its independent motion is missing."
+  "Find the attachment on the front hook of the shoulder blade. Its motion here is approximate."
 );
 note(
   "upper",
   "Serratus anterior muscle",
   "Draws the shoulder blade forward and helps it rotate upward as the arm rises.",
-  "Trace its attachments along the ribs. Independent shoulder blade motion is outside this model."
+  "Follow the slips from the ribs to the inner border of the shoulder blade as the arm rises."
 );
 note(
   "upper",
   "Descending part of trapezius muscle",
-  "Upper trapezius fibres help raise the shoulder blade.",
+  "Upper trapezius lifts the outer collarbone and helps rotate the shoulder blade upward.",
   "Compare the shoulder and ear at the finish. Their separation cannot tell you muscle effort."
 );
 note(
@@ -422,7 +446,7 @@ note(
 note(
   "upper",
   "Ascending part of trapezius muscle",
-  "Lower trapezius fibres help draw the shoulder blade down.",
+  "Lower trapezius helps draw the shoulder blade down and turn its socket upward.",
   "Find the fibres running up toward the shoulder blade. Their colour cannot reveal tension."
 );
 note(
@@ -476,14 +500,14 @@ note(
 note(
   "upper",
   "Long head of biceps brachii",
-  "Crosses the shoulder and elbow. It bends the elbow and helps turn the palm up.",
+  "Runs from above the shoulder socket to the radius. Flexes the elbow and turns the palm up.",
   "Watch the elbow as the hands rise. The hands can gain height with little elbow bend."
 );
 note(
   "upper",
   "Short head of biceps brachii",
-  "Runs from the shoulder blade to the radius and helps flex the elbow.",
-  "Compare the elbow angle with the upper arm’s forward swing as the hands approach the finish."
+  "Starts on the front hook of the shoulder blade. Helps flex the elbow and turn the palm up.",
+  "Compare its origin on the coracoid process with the long head above the shoulder socket."
 );
 note(
   "upper",
@@ -501,19 +525,31 @@ note(
   "upper",
   "Long head of triceps brachii",
   "Straightens the elbow and helps draw the upper arm back at the shoulder.",
-  "Trace the back of the arm as the hands descend. Both elbow and shoulder affect its position."
+  "Find its upper attachment on the shoulder blade. The other two heads start on the upper arm."
 );
 note(
   "upper",
-  ["Lateral head of triceps brachii", "Medial head of triceps brachii", "Anconeus muscle"],
-  "Helps straighten the elbow.",
-  "Watch the elbow as the bell rises. A straight-looking arm gives no measure of muscle tension."
+  "Lateral head of triceps brachii",
+  "The outer head runs from the back of the upper arm to the ulna and straightens the elbow.",
+  "Compare its upper attachment on the humerus with the long head on the shoulder blade."
+);
+note(
+  "upper",
+  "Medial head of triceps brachii",
+  "Starts low on the back of the humerus and extends the elbow through the triceps tendon.",
+  "Look deep to the long and lateral heads near the back of the elbow."
+);
+note(
+  "upper",
+  "Anconeus muscle",
+  "A small muscle at the back of the elbow assists triceps in straightening it.",
+  "Trace the short path from the outer edge of the humerus to the ulna."
 );
 note(
   "upper",
   ["Superficial head of pronator teres", "Deep head of pronator teres", "Pronator quadratus"],
   "Turns the forearm so the palm faces down when the elbow is bent.",
-  "The example uses an overhand grip. Forearm rotation is preset in the replay."
+  "The swing uses an overhand grip. Forearm rotation is preset in the replay."
 );
 note(
   "upper",
@@ -551,7 +587,7 @@ note(
   "upper",
   ["Humeral head of extensor carpi ulnaris", "Ulnar head of extensor carpi ulnaris"],
   "Extends the wrist and draws the hand toward the little-finger side.",
-  "Look at the hand where it meets the forearm. Wrist position and grip are fixed on this model."
+  "Look at the hand where it meets the forearm. A replay cannot measure grip force."
 );
 note(
   "upper",
@@ -659,9 +695,15 @@ note(
 // Skeletal landmarks
 note(
   "joints",
-  ["Medial meniscus", "Lateral meniscus"],
-  "This pad of fibrocartilage helps distribute load between the thigh bone and shin bone.",
-  "Watch the knee fold at the hinge. The replay cannot show forces inside the joint."
+  "Medial meniscus",
+  "A crescent of fibrocartilage distributes load on the inner side of the knee.",
+  "Look between the femur and tibia. The model cannot show local joint pressure."
+);
+note(
+  "joints",
+  "Lateral meniscus",
+  "This more circular pad of fibrocartilage shares load on the outer side of the knee.",
+  "Compare it with the inner meniscus. Both sit on the tibia, above the fibula."
 );
 note(
   "joints",
@@ -697,7 +739,7 @@ note(
   "joints",
   "Patella",
   "The kneecap improves the leverage of the quadriceps as they straighten the knee.",
-  "Use it to find the front of the knee. Its glide is simplified in this replay."
+  "Watch the kneecap follow the groove at the front of the femur. This path is an approximation."
 );
 note(
   "leg",
@@ -715,7 +757,7 @@ note(
   "leg",
   "Calcaneus",
   "The heel bone supports the rear of the foot and anchors the Achilles tendon.",
-  "The model keeps its heels down. Check the original footage for actual heel movement."
+  "The swing model keeps its heels down. Check the original footage for actual heel movement."
 );
 note(
   "leg",
@@ -725,27 +767,45 @@ note(
 );
 note(
   "leg",
-  [
-    "Navicular bone",
-    "Cuboid bone",
-    "Medial cuneiform bone",
-    "Intermediate cuneiform bone",
-    "Lateral cuneiform bone"
-  ],
-  "Part of the midfoot, between the rear of the foot and the metatarsals.",
-  "The model holds the midfoot still. The pose cannot show how the foot distributes pressure."
+  "Navicular bone",
+  "Connects the talus to three cuneiform bones along the inner arch of the foot.",
+  "Look just in front of the ankle on the big-toe side of the foot."
+);
+note(
+  "leg",
+  "Cuboid bone",
+  "Connects the heel to the fourth and fifth metatarsals on the outer edge of the foot.",
+  "Follow the outer edge from the heel toward the little toe."
+);
+note(
+  "leg",
+  "Medial cuneiform bone",
+  "The innermost of three wedge-shaped bones sits behind the first metatarsal.",
+  "Follow the first metatarsal back from the big toe toward the arch."
+);
+note(
+  "leg",
+  "Intermediate cuneiform bone",
+  "The middle wedge fits between the navicular and the base of the second metatarsal.",
+  "Find it between the other two cuneiforms at the top of the arch."
+);
+note(
+  "leg",
+  "Lateral cuneiform bone",
+  "The outermost wedge meets the third metatarsal and lies beside the cuboid.",
+  "Look down at the midfoot and compare the three wedges behind the first three toes."
 );
 note(
   "shoulder",
   "Scapula",
   "The shoulder blade provides the socket for the upper arm.",
-  "Follow the arm relative to the shoulder blade. The model attaches the blade to the torso."
+  "Compare the socket as the arm rises. This rotation is estimated from the upper arm angle."
 );
 note(
   "shoulder",
   "Clavicle",
   "The collarbone links the breastbone to the shoulder blade.",
-  "Use it to locate the shoulder as the hands rise. Independent collarbone motion is simplified."
+  "Follow its outer end toward the shoulder blade. This model estimates its motion as the arm rises."
 );
 note(
   "arm",
@@ -765,20 +825,55 @@ note(
   "Its upper end forms the point of the elbow and hinges with the upper arm.",
   "Use this landmark to compare elbow bend at the hinge and finish."
 );
+// Carpal rows, thumb side to little-finger side. The moving wrist is a
+// single joint in the replay, so the prompts describe relative location.
 note(
   "arm",
-  [
-    "Capitate bone",
-    "Hamate bone",
-    "Lunate bone",
-    "Pisiform bone",
-    "Scaphoid bone",
-    "Trapezium bone",
-    "Trapezoid bone",
-    "Triquetrum bone"
-  ],
-  "One of the eight small carpal bones between forearm and palm.",
-  "The dotted arc follows the wrist as a whole. It cannot show motion of each carpal bone."
+  "Scaphoid bone",
+  "This boat-shaped carpal meets the radius on the thumb side of the wrist.",
+  "Follow the radius to the hand. Compare the scaphoid with the lunate beside it."
+);
+note(
+  "arm",
+  "Lunate bone",
+  "This crescent-shaped bone lies between the radius and the rounded head of the capitate.",
+  "Find it near the centre of the wrist, in the row closest to the forearm."
+);
+note(
+  "arm",
+  "Triquetrum bone",
+  "This three-sided carpal lies beside the lunate on the little-finger side.",
+  "Rotate to the palm side and look for the pisiform sitting on it."
+);
+note(
+  "arm",
+  "Pisiform bone",
+  "A pea-shaped bone in a wrist flexor tendon sits on the palm side of the triquetrum.",
+  "Find the small bump at the heel of the hand on the little-finger side."
+);
+note(
+  "arm",
+  "Trapezium bone",
+  "Meets the first metacarpal at the saddle joint that lets the thumb cross the palm.",
+  "Trace the thumb back to the wrist. The example grip holds this joint in one position."
+);
+note(
+  "arm",
+  "Trapezoid bone",
+  "A small wedge at the base of the index finger’s metacarpal lies beside the trapezium.",
+  "Compare the bones at the base of the thumb and index finger."
+);
+note(
+  "arm",
+  "Capitate bone",
+  "The largest carpal sits near the centre of the wrist, behind the third metacarpal.",
+  "Follow the middle finger toward the wrist to locate its rounded head."
+);
+note(
+  "arm",
+  "Hamate bone",
+  "The hamate meets the fourth and fifth metacarpals. Its hook projects into the palm.",
+  "Look for the hook on the little-finger side of the carpal tunnel."
 );
 
 const digits = ["First", "Second", "Third", "Fourth", "Fifth"];
@@ -864,7 +959,7 @@ note(
 note(
   "spine",
   ["C2", ...levels].map((level, i) => "Intervertebral disc " + level + "-" + (levels[i] ?? "S1")),
-  "A pad of fibrocartilage between adjacent vertebral bodies helps distribute load.",
+  "A soft core and tough outer ring help distribute load between vertebral bodies.",
   "The model shows its location. A trunk angle cannot establish disc compression or shear."
 );
 const ribs = [...digits, "Sixth", "Seventh", "Eighth", "Ninth", "Tenth", "Eleventh", "Twelfth"];
@@ -934,7 +1029,7 @@ note(
   "upper",
   "Levator scapulae",
   "Lifts the upper inner corner of the shoulder blade toward the neck.",
-  "Look from behind at its path toward the upper neck. The model moves the blade with the trunk."
+  "Look from behind at its path toward the upper neck. The replay cannot measure a shrug."
 );
 note(
   "upper",

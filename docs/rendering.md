@@ -15,7 +15,7 @@ Hip hinge shows the backswing twice. The right figure exposes gluteus maximus, s
 1. [Export the example](../scripts/export-study.mjs) from the actual Three.js rig. The exporter evaluates the same joint rotations, vertex weights and handle transform as Swing lab, then writes the deformed meshes to a local intermediate file. It accepts only built-in samples.
 2. [Render with Cycles](../scripts/render-study.py). Blender maps the model’s vertical axis to Z, sets up an orthographic camera, four area lights and a ground plane, then traces the scene at the output resolution with denoising and AgX colour management. Material roughness, fibre textures and surface colour are artistic approximations.
 3. [Add the annotations](../scripts/label-study.mjs). Blender projects the rig’s joint centres through the same camera used to render each figure. The script places leader lines at these coordinates. Angle labels come from the original side-view inputs rounded to whole degrees. The apparent angle in an oblique view can differ.
-4. The interactive [4K PNG export](../src/lib/poseExport.ts) uses Three.js directly. It renders at the final pixel density in tiles and restores the interactive camera and canvas before encoding. Playback uses adaptive resolution. **Inspect** preserves magnification when exporting the selected structure. The other mode fits the visible subjects to the image.
+4. The interactive [4K PNG export](../src/lib/poseExport.ts) uses Three.js directly. It renders at the final pixel density in tiles and restores the interactive camera and canvas before encoding. Playback uses adaptive resolution. **Inspect** and close-ups in **Dissect** preserve the magnification of the selected structures. Full views fit the visible subjects to the image. Dissect adds a matching two-colour key with anatomical side labels.
 
 ## Check the geometry
 
@@ -32,14 +32,14 @@ The 3D knee angle includes the lateral displacement introduced by the stance mod
 
 ## Rebuild from the project root
 
-Use the committed [atlas](atlas.md), the project Node dependencies, Python 3.11 and Blender's Python package. The sample indices below refer to the first [example cycle](../src/lib/swingExample.ts). The layouts and annotations are composed for these exact frames.
+Use the committed [atlas](atlas.md), the project Node dependencies, Python 3.13.5 and Blender's Python package. The sample indices below refer to the first [example cycle](../src/lib/swingExample.ts). The layouts and annotations are composed for these exact frames.
 
 ```bash
 set -eu
 npm ci
 out=$(mktemp -d)
-python3.11 -m venv "$out/venv"
-"$out/venv/bin/python" -m pip install bpy==4.3.0 numpy==1.26.4
+python3.13 -m venv "$out/venv"
+"$out/venv/bin/python" -m pip install bpy==5.1.2 numpy==2.5.5
 npx playwright install chromium
 
 node scripts/export-study.mjs "$out/hinge.kbs" 20
@@ -47,9 +47,9 @@ node scripts/export-study.mjs "$out/drive.kbs" 36
 node scripts/export-study.mjs "$out/finish.kbs" 64
 export OPENBLAS_NUM_THREADS=1
 "$out/venv/bin/python" scripts/render-study.py "$out/hinge.kbs" "$out/pair.png" \
-  --width 3840 --samples 16 --threads 4
+  --width 3840 --samples 6 --threads 3
 "$out/venv/bin/python" scripts/render-study.py "$out/hinge.kbs" "$out/series.png" \
-  --swing "$out/drive.kbs" "$out/finish.kbs" --width 3840 --samples 16 --threads 4
+  --swing "$out/drive.kbs" "$out/finish.kbs" --width 3840 --samples 6 --threads 3
 node scripts/label-study.mjs "$out/pair.png" "$out/hinge-chart"
 node scripts/label-study.mjs "$out/series.png" "$out/swing-atlas"
 cp "$out/hinge-chart.webp" "$out/swing-atlas.webp" src/assets/

@@ -8,6 +8,7 @@ import type { AnatomyLayerState } from "../types";
 import type { MotionSample, Rep } from "./repReview";
 import { movementRig, jointSample } from "./movementRig";
 import { stepAt, type Movement } from "./movements";
+import type { Dissection } from "./studyFocus";
 import { facing, solveRig, type BindPose, type Rig } from "./athleteRig";
 
 type Joint = keyof BindPose;
@@ -19,6 +20,7 @@ export type SceneFrame = {
   playing?: boolean;
   selection?: AtlasSelection | null;
   sample?: MotionSample;
+  study?: Dissection;
 
   layers: AnatomyLayerState;
   rep?: Rep;
@@ -477,10 +479,14 @@ export function createStage(canvas: HTMLCanvasElement, model: Model, live: boole
       retarget();
       alignSection();
       const moving = playing || !!interactionTimer;
-      const reduced = moving && current && !current.selection && range <= 1.5 ? motion : undefined;
+      const reduced =
+        moving && current && !current.selection && !current.study?.pairOnly && range <= 1.5
+          ? motion
+          : undefined;
       renderer.shadowMap.enabled = shadows && !moving;
       resize(canvas.clientWidth, canvas.clientHeight, moving);
-      if (reduced && current) reduced.draw(paint, atlasFocus(current.layers, current.region));
+      if (reduced && current)
+        reduced.draw(paint, atlasFocus(current.layers, current.region), !!current.study);
       else paint();
       const quality = reduced ? "motion" : "full";
       if (canvas.dataset.quality !== quality) canvas.dataset.quality = quality;
@@ -537,8 +543,8 @@ export function createStage(canvas: HTMLCanvasElement, model: Model, live: boole
     renderer.localClippingEnabled = !!frame.movement && frame.cut !== undefined;
     body.anatomy?.reveal(renderer.localClippingEnabled ? section : null);
     body.update(rig, frame.layers, !!frame.example, frame.region, mode);
-    body.anatomy?.select(frame.selection);
-    if (body.bell && frame.selection?.isolated) body.bell.visible = false;
+    body.anatomy?.select(frame.selection, frame.study);
+    if (body.bell && (frame.selection?.isolated || frame.study?.pairOnly)) body.bell.visible = false;
     ghost.group.visible = !!frame.compare;
     if (frame.compare) ghost.update(solveRig(bind, frame.compare.pose), frame.layers, false, undefined, mode);
     ghost.anatomy?.select(frame.selection);
@@ -620,6 +626,7 @@ export function createStage(canvas: HTMLCanvasElement, model: Model, live: boole
     if (disposed) return;
     disposed = true;
     motionController.abort();
+    body.anatomy?.clear();
     motion?.dispose();
     clearTimeout(interactionTimer);
     cancelAnimationFrame(request);
@@ -656,6 +663,7 @@ export function createStage(canvas: HTMLCanvasElement, model: Model, live: boole
     dispose,
     identify,
     clearSelection,
+    zoomFor: (name: string) => body.anatomy?.zoomFor(name) ?? 2.45,
     jointSeries() {
       return current?.movement ? lessonSeries(currentBind(), current.movement).angles : undefined;
     },
@@ -693,7 +701,8 @@ export function createStage(canvas: HTMLCanvasElement, model: Model, live: boole
               elapsed: current.movement.seconds * 1000 * current.progress,
               example: true,
               selection: current.selection,
-              closeUp: range > 1.01 && !!current.selection,
+              study: current.study,
+              closeUp: range > 1.01 && (!!current.selection || !!current.study),
               separated: current.separation > 0,
               cut: current.cut !== undefined
             }

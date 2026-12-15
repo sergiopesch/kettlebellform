@@ -20,7 +20,7 @@ def material(name, color, rough=.46, metal=0):
     return mat
 
 
-def textured(mat, strength, spacing, tissue=False):
+def textured(mat, strength, spacing):
     tree = mat.node_tree
     link = tree.links.new
     shader = tree.nodes.get("Principled BSDF")
@@ -28,32 +28,59 @@ def textured(mat, strength, spacing, tissue=False):
     def node(kind):
         return tree.nodes.new("ShaderNode" + kind)
 
-    noise = node("TexNoise")
-    noise.inputs["Scale"].default_value = spacing
-    noise.inputs["Detail"].default_value = 3.5
-    noise.inputs["Roughness"].default_value = .68
-    if tissue:
+    def grain(coords, scale, detail):
+        noise = node("TexNoise")
+        noise.inputs["Scale"].default_value = scale
+        noise.inputs["Detail"].default_value = detail
+        noise.inputs["Roughness"].default_value = .58
+        link(coords, noise.inputs["Vector"])
+        return noise.outputs["Fac"]
+
+    def mapped(value, low, high):
+        remap = node("MapRange")
+        remap.inputs["From Min"].default_value = .28
+        remap.inputs["From Max"].default_value = .72
+        remap.inputs["To Min"].default_value = low
+        remap.inputs["To Max"].default_value = high
+        link(value, remap.inputs["Value"])
+        return remap.outputs[0]
+
+    if mat.name == "muscles":
+        # Longitudinal streaks follow the atlas' approximate fascicle axes.
+        # Two scales keep bundles legible in a small study and add finer
+        # relief in the full-resolution Cycles plates.
         attribute = node("Attribute")
         attribute.attribute_name = "transverse"
-        link(attribute.outputs["Vector"], noise.inputs["Vector"])
-        noise.inputs["Distortion"].default_value = .14
-        shader.inputs["Coat Weight"].default_value = .16
-        shader.inputs["Coat Roughness"].default_value = .32
+        coords = attribute.outputs["Vector"]
+        bundles = grain(coords, 134, 1.2)
+        fine = grain(coords, spacing, 1.4)
+        composite = node("MixRGB")
+        composite.inputs[0].default_value = .37
+        link(bundles, composite.inputs[1])
+        link(fine, composite.inputs[2])
+        relief = composite.outputs[0]
+        color = mapped(relief, .38, 1.26)
+        shader.inputs["Coat Weight"].default_value = .055
+        shader.inputs["Coat Roughness"].default_value = .4
     else:
-        link(node("TexCoord").outputs["Object"], noise.inputs["Vector"])
+        relief = grain(node("TexCoord").outputs["Object"], spacing, 3)
+        color = mapped(relief, .69, .94)
     bump = node("Bump")
     bump.inputs["Strength"].default_value = strength
-    bump.inputs["Distance"].default_value = .00047
-    link(noise.outputs["Fac"], bump.inputs["Height"])
+    bump.inputs["Distance"].default_value = .00064
+    link(relief, bump.inputs["Height"])
     link(bump.outputs[0], shader.inputs["Normal"])
     if mat.name in ("bones", "muscles"):
         flesh = node("Attribute")
         flesh.attribute_name = "tint"
+        # The original atlas marks connective tissue on the vertices.
+        # Smooth the tendon and articular regions, preserving their tint.
+        link(mapped(flesh.outputs["Alpha"], .52, .35), shader.inputs["Roughness"])
         mix = node("MixRGB")
         mix.blend_type = "MULTIPLY"
-        mix.inputs[0].default_value = .48
+        mix.inputs[0].default_value = 1
         link(flesh.outputs["Color"], mix.inputs[1])
-        link(noise.outputs["Fac"], mix.inputs[2])
+        link(color, mix.inputs[2])
         link(mix.outputs[0], shader.inputs["Base Color"])
     return mat
 
@@ -84,18 +111,21 @@ def geometry(name, data, tris, mat):
     mesh.polygons.foreach_set("loop_start", np.arange(0, tris.size, 3, dtype=np.int32))
     mesh.polygons.foreach_set("use_smooth", np.ones(len(tris), dtype=bool))
     if name in ("bones", "muscles"):
-        # Three longitudinally continuous channels: transverse coordinates,
-        # connective tissue blend and deterministic muscle-to-muscle colour.
-        uv = np.column_stack((data[:, 3:5], .07 * data[:, 2])).astype("f")
-        fibres = mesh.attributes.new("transverse", "FLOAT_VECTOR", "POINT")
-        fibres.data.foreach_set("vector", uv.ravel())
         t = data[:, 5:6]
+        t = t*t*(3-2*t)
         if name == "bones":
-            rgb = [1.04, .85, .63] * (1-t) + [.64, .84, .91] * t
+            rgb = [1.0, .84, .65] * (1-t) + [.54, .74, .83] * t
         else:
-            variation = .91 + .18 * np.cos(data[:, 6:7] * 4.1)
-            rgb = variation * [.43, .032, .019] * (1-t) + [1.0, .84, .67] * t
-        colors = np.column_stack((rgb, np.ones(len(data)))).astype("f")
+            # Index into a stable noise slice per structure. A posed world
+            # coordinate would make the texture slide across successive poses.
+            part = data[:, 6:7]
+            uv = np.column_stack((data[:, 3:5], .032 * part)).astype("f")
+            fibres = mesh.attributes.new("transverse", "FLOAT_VECTOR", "POINT")
+            fibres.data.foreach_set("vector", uv.ravel())
+            variation = .5 + .44 * np.sin(part * 4.1)
+            belly = [.285, .017, .014] + variation * [.23, .046, .025]
+            rgb = belly * (1-t) + [.97, .83, .69] * t
+        colors = np.column_stack((rgb, t)).astype("f")
         tint = mesh.color_attributes.new(name="tint", type="FLOAT_COLOR", domain="POINT")
         tint.data.foreach_set("color", colors.ravel())
     mesh.update()
@@ -111,7 +141,7 @@ SWING = [(130, -1.59, "full"), (78, -.11, "bones"), (62, 1.13, "full")]
 
 def figures(paths, layout):
     bone = textured(material("bones", [1, 1, 1], .47), .18, 580)
-    muscle = textured(material("muscles", [1, 1, 1], .42), .41, 560, True)
+    muscle = textured(material("muscles", [1, 1, 1], .49), .47, 640)
     samples = []
     for path, (angle, offset, layer) in zip(paths, layout, strict=True):
         samples.append(figure(path, angle, offset, layer, bone, muscle))

@@ -2,13 +2,21 @@
 
 Open `/` and choose a lift from the sidebar or **Exercises** on a phone. **Sequence** shows four moments side by side. Tap a pose or press **1** through **4** to jump to it. Slow playback to ¼ speed or use **Loop phase** to repeat a segment. Drag to orbit and pinch to zoom. With the model focused, use arrow keys to rotate, **+** and **−** to zoom, **Home** to reset and **Space** to play or pause.
 
-On the hosted app, **Copy exercise link** saves the pose, layer, camera view, selected structure, labels, path, cut and spread where applicable. It shares only the example. No recording or tracking data goes into the link.
+On the hosted app, **Copy exercise link** saves the pose, layer, camera view, selected structure or group, visibility of the surrounding anatomy, labels, path, cut and spread where applicable. It shares only the example. No recording or tracking data goes into the link.
+
+## Explore the anatomy
+
+1. Choose **Goblet squat** and **Pause**, then **Dissect**. Select **Side**. Compare the patella and femur while scrubbing the knee bend. Use the magnifier beside the menu to follow the pair. **Isolate pair** hides surrounding structures and the bell. Both landmarks remain in their original positions.
+2. Select **Quadriceps** from the menu. The other quadriceps muscles provide context for the highlighted vastus lateralis and rectus femoris. Select a label, toggle the bone icon and compare the opposite side. Close the card to return to the same view.
+3. Try **Strict press** with **Rotator cuff**. Orbit from back to front to see the infraspinatus and subscapularis on opposite faces of the shoulder blade. Select **Phase anatomy** to resume the comparison for each phase.
+
+Each of the 12 groups keeps its highlighted pair through the lift. The lime and blue colours link names to surfaces. They convey no information about muscle activation or force. Left and right refer to the model. **Find structure** also supports everyday names and filters by body region, layer and side. Some parts span multiple regions.
 
 ### Reading the graph
 
 The curve follows the example through one complete movement. Tap it or **Movement path** to trace the handle and see the joint on the model. Hip and knee bend use a side projection of the shoulder–hip–knee or hip–knee–ankle segments. This keeps stance width and shoulder breadth from adding apparent bend to an upright posture. Elbow bend uses the 3D shoulder–elbow–wrist angle because the arm can move out of the side plane. Straight is zero. The suitcase march traces the right knee and reports the lifting side's hip bend. Orbiting changes the view while the angle stays constant. These values describe the animated example and are independent of the camera checks.
 
-Switch between **Body**, **Muscles**, **Bones**, **Peel** and **Explode** without changing the time. Drag the divider in Peel to expose the skeleton beneath the muscles. Use arrow keys for finer adjustments. The divider follows the camera as you orbit. **Spread** displaces intact muscles away from nearby skeletal segments in the rest pose. The moving rig then deforms them. Return to Muscles to see the approximate attachments in context. Labels on Muscles and Bones lead to a representative structure. Tap a mesh or search in **Find structure** to inspect one. Switch sides on paired structures, choose **Isolate** for a close-up or **In context** to see its neighbours. Each note links to anatomy background. See [atlas construction and license](atlas.md) and [anatomical references](science.md). Fibre shading follows estimated mesh axes. The simplified rig can have surface intersections around deep bends, fingers and the bell.
+Switch between **Body**, **Muscles**, **Bones**, **Dissect**, **Peel** and **Explode** without changing the time. Drag the divider in Peel to expose the skeleton beneath the muscles. Use arrow keys for finer adjustments. The divider follows the camera as you orbit. **Spread** displaces intact muscles away from nearby skeletal segments in the rest pose. The moving rig then deforms them. Return to Muscles to see the approximate attachments in context. Labels on Muscles and Bones lead to a representative structure. Tap a mesh or search in **Find structure** to inspect one. Switch sides on paired structures, choose **Isolate** for a close-up or **In context** to see its neighbours. Each note links to anatomy background. See [atlas construction and license](atlas.md) and [anatomical references](science.md). Fibre shading follows estimated mesh axes. The simplified rig can have surface intersections around deep bends, fingers and the bell.
 
 ## Camera practice
 
@@ -35,9 +43,10 @@ The camera opens only on request. The in-browser MediaRecorder captures up to 20
 
 ## Reproducing the thumbnails
 
-Use the [Blender Python environment](rendering.md). Each square WebP uses the lesson’s cover time or one of four phase times and the same posed meshes as the Three.js scene. Devices without WebGL 2 play a sequence of these four stills.
+The latest images use Python 3.13.5, bpy 5.1.2 and NumPy 2.5.5. See the [Blender workflow](rendering.md). Each square WebP uses the lesson’s cover time or one of four phase times and the same posed meshes as the Three.js scene. Devices without WebGL 2 play a sequence of these four stills.
 
 ```bash
+export OPENBLAS_NUM_THREADS=1
 mkdir -p /tmp/kb-moves
 node scripts/export-study.mjs /tmp/kb-moves library
 node scripts/export-study.mjs /tmp/kb-moves phases
@@ -47,20 +56,20 @@ do
   for i in 0 1 2 3
   do
     python scripts/render-study.py "/tmp/kb-moves/$name-$i.kbs" "src/assets/phases/$name-$i.webp" \
-      --cover "${pair#*:}" --width 384 --samples 3 --threads 4
+      --cover "${pair#*:}" --width 384 --samples 3 --threads 3
   done
   python scripts/render-study.py "/tmp/kb-moves/$name.kbs" "src/assets/moves/$name.webp" \
-    --cover "${pair#*:}" --width 768 --samples 8 --threads 4
+    --cover "${pair#*:}" --width 768 --samples 6 --threads 3
 done
 ```
 
-The 4K button renders the current Three.js pose and caption at 3840 × 2160. Live playback adapts to the device. The title, pins and joint readout belong to the interface and stay outside the exported scene.
+The 4K button renders the current Three.js pose and caption at 3840 × 2160. Live playback adapts to the device. Dissect exports include the paired structures, side, colour key and teaching cue. Close-ups preserve magnification. The floating interface stays outside the exported scene.
 
 ## Review findings and remaining limits
 
 | Finding | Change and verification |
 | --- | --- |
-| A fixed bell rotation let the weight move through the forearm as the elbow moved out during presses. The row and some low holds also left too little clearance. | The bell now follows a frame defined by the working forearm in both presses. The row uses a narrower stance with the wrist farther out. A separate test checks wrist travel and elbow position because clearance alone allowed the row to look almost stationary. Arm angles changed on the deadlifts and curl. [Rig tests](../src/lib/__tests__/rigMotion.ts) sample 101 instants per movement on each body model and check limb lengths and approximate clearance. They use a spherical bell and simplified limb radii. Finger contact and full surface collisions remain unverified. |
+| A fixed bell rotation let the weight move through the forearm as the elbow moved out during presses. The row and some low holds also left too little clearance. | The bell now follows a frame defined by the working forearm in both presses. The row uses a narrower stance with the wrist farther out. A separate test checks wrist travel and elbow position because clearance alone allowed the row to look almost stationary. Arm angles changed on the deadlifts and curl. [Rig tests](../src/lib/__tests__/rigMotion.ts) sample 101 instants per movement on each body model and check limb lengths and approximate clearance. They use a spherical bell and simplified limb radii. The [grip checks](../src/lib/__tests__/exerciseGrip.test.ts) also compare the grip point with the handle on all ten lifts, then sample hand and abdominal surfaces against simplified bell geometry on six lifts. They cannot rule out intersections between samples or measure grip pressure. |
 | A student comparing muscle and bone had to remember the previous view. | The divider holds both layers at one instant. [Picking tests](../src/lib/__tests__/atlas.test.ts) check that a ray through a thigh selects the exposed femur and returns to the original surface when the muscle layer is restored. |
 | A static fallback could leave a student looking at the same pose while the instruction changed. | Each phase has a matching Blender study. The build verifies every cover and study by content. Two feet-down frames in the march share one image in production. |
 | One result could hide variation between attempts. A raised thigh could also appear too short during front-facing marching. | The recorder separates observed efforts and uses a march-specific visibility check. [Projection tests](../src/lib/__tests__/movementReview.test.ts) cover all ten movements at 12 samples per second, a mixed push and strict press, sparse observations, a transient spike and lost tracking. The examples and the checks share movement assumptions. Agreement verifies implementation consistency only. |

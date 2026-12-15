@@ -35,43 +35,63 @@ function tissueTexture() {
 // fractions extracted from the original atlas.
 const muscle = `
   vec2 mm = transverse * 1000.0;
-  vec4 ground = grain(mm*.12);
-  vec2 st = mm + vec2(1.4,-.92)*ground.ra;
-  vec4 bundle = grain(st*.35);
-  vec4 strand = grain(st*1.15);
-  vec4 fine = grain(st*2.45);
-  float relief = .25*ground.r + .4*bundle.r + .75*strand.r + .7*fine.r;
-  float connective = smoothstep(.03,.94,surface.x + strand.r*.16 + bundle.r*.11);
-  vec2 slope = (.09*bundle.gb + .25*strand.gb + .24*fine.gb) * (1.-.48*connective);
-  vec3 belly = mix(vec3(.25,.016,.014),vec3(.535,.071,.048),
-      .48 + .26*sin(surface.w*4.1) + .22*ground.a);
-  vec3 tendon = mix(vec3(.55,.395,.285),vec3(.92,.833,.695),.69 + .44*strand.a);
+  vec4 ground = grain(mm*.074);
+  // The packed coordinates are distances in metres. Scale to mm for
+  // a consistent bundle width in both large and small structures.
+  // Follow the broader PCA axis across the muscle, with a second
+  // projection through the thickness to catch the wrapping flanks.
+  vec2 st = mm + vec2(1.65,2.13)*ground.ra;
+  vec4 bundle = grain(st.yx*vec2(.26,.075));
+  vec4 strand = grain(st.yx*vec2(1.13,.121));
+  vec4 wrap = grain(st*vec2(1.27,.63));
+  vec4 silk = grain(st.yx*vec2(2.41,.37));
+  vec4 micro = grain(st*vec2(1.85,3.68));
+  // PCA coordinates are centred within each structure. Near its
+  // edges, the axis through the thickness carries more surface detail.
+  float flank = .19 + .20*smoothstep(.32,.98,mm.y*mm.y/(dot(mm,mm)+9.));
+  float ridges = mix(1.05*strand.r + .70*silk.r,1.67*wrap.r,flank);
+  float relief = .21*ground.r + .48*bundle.r + ridges + .45*micro.r;
+  float connective = smoothstep(.03,.94,surface.x + relief*.22);
+  vec2 slope = vec2(flank*.69*wrap.g,(1.-flank)*(.58*strand.g + .43*silk.g) + .135*bundle.g)
+             * (1.-.58*connective);
+  slope += .17*micro.gb;
+  vec3 belly = mix(vec3(.185,.009,.012),vec3(.478,.047,.03),
+      .51 + .28*sin(surface.w*4.1) + .28*ground.a);
+  vec3 tendon = mix(vec3(.47,.33,.215),vec3(.903,.845,.716),.63 + .49*strand.a);
   vec3 tint = mix(belly,tendon,connective);
-  tint += vec3(.16,.084,.062)*smoothstep(.18,.43,bundle.a)*(1.-connective);
-  tint *= 1.0 + relief*(1.-.55*connective);
+  float fascia = smoothstep(.16,.44,bundle.a) * smoothstep(-.14,.41,strand.a);
+  tint += vec3(.18,.112,.085)*fascia*(1.-connective);
+  tint *= max(.20,1.0 + relief*(1.-.64*connective));
   if (region>0.0) {
-    if (abs(surface.y-region)<.25) tint = vec3(.47,.93,.068) * (1.0+relief*.75);
-    else if (abs(surface.y-region-1.0)<.25) tint = vec3(.10,.43,.99) * (1.0+relief*.75);
+    float emphasis = 1.-.55*connective;
+    if (abs(surface.y-region)<.25) tint = mix(tint,vec3(.47,.93,.068)*(1.0+relief*.75),emphasis);
+    else if (abs(surface.y-region-1.0)<.25) tint = mix(tint,vec3(.10,.43,.99)*(1.0+relief*.75),emphasis);
     else tint *= .52;
   }
 `;
 
 const boneSurface = `
-  // Vary the ivory along and across the shaft. Keep articular tissue
-  // cooler, smoother and less porous than the adjacent bone.
+  // Cool, smooth cartilage gives way to mottled, porous cortical bone.
   vec2 mm = transverse * 1000.0;
-  vec4 ground = grain(grainPlane * 127.);
-  vec4 grainy = grain(grainPlane * 723.);
-  vec4 pores = grain(mm*2.08);
-  float connective = smoothstep(.06,.94,surface.x);
-  vec2 slope = (.095*pores.gb)*(1.-.78*connective);
-  float relief = (.089*ground.r + .141*grainy.r + .23*pores.r)*(1.-.82*connective);
-  vec3 tint = mix(vec3(.745,.621,.469),vec3(.425,.57,.62),connective) * (1.+relief);
+  vec4 ground = grain(grainPlane * 101.);
+  vec4 grainy = grain(grainPlane * 512.);
+  vec4 pores = grain(mm*1.81 + grainy.ra*.72);
+  float connective = smoothstep(.04,.93,surface.x);
+  float pits = smoothstep(.17,.43,pores.a)*smoothstep(-.22,.16,grainy.r);
+  vec2 slope = (.21*pores.gb)*(1.-.84*connective);
+  float relief = (.16*ground.r + .165*grainy.r + .18*pores.r - .29*pits)*(1.-.86*connective);
+  vec3 cortex = mix(vec3(.49,.336,.204),vec3(.835,.728,.556),.61+.31*ground.a);
+  vec3 tint = mix(cortex,vec3(.39,.56,.64),connective) * (1.+relief);
 `;
 
-export function tissueMaterial(bone: boolean, region: T.IUniform<number>, selected: T.IUniform<number>) {
+export function tissueMaterial(
+  bone: boolean,
+  region: T.IUniform<number>,
+  selected: T.IUniform<number>,
+  secondary: T.IUniform<number> = { value: 0 }
+) {
   const material = new T.MeshStandardMaterial({
-    roughness: bone ? 0.57 : 0.49,
+    roughness: bone ? 0.62 : 0.5,
     side: T.DoubleSide
   });
   const texture = tissueTexture();
@@ -80,6 +100,7 @@ export function tissueMaterial(bone: boolean, region: T.IUniform<number>, select
   material.onBeforeCompile = (shader) => {
     shader.uniforms.region = region;
     shader.uniforms.selected = selected;
+    shader.uniforms.secondary = secondary;
     shader.uniforms.tissueMap = { value: texture };
     const varyings =
       "varying vec4 surface; varying vec2 transverse;\n" + (bone ? "varying vec2 grainPlane;\n" : "");
@@ -99,7 +120,8 @@ export function tissueMaterial(bone: boolean, region: T.IUniform<number>, select
       );
     shader.fragmentShader =
       varyings +
-      `uniform float region; uniform float selected; uniform sampler2D tissueMap;
+      `uniform float region; uniform float selected; uniform float secondary;
+       uniform sampler2D tissueMap;
        vec4 grain(vec2 st) {
          return texture2D(tissueMap, (st + surface.w) / ${size}.0) - .5;
        }
@@ -109,7 +131,12 @@ export function tissueMaterial(bone: boolean, region: T.IUniform<number>, select
           "#include <color_fragment>",
           `#include <color_fragment>
         ${bone ? boneSurface : muscle}
-        if (selected > 0.0 && abs(surface.w-selected) < .25) tint = vec3(.56,.98,.07)*(1.+relief*.65);
+        // Preserve the tendon or cartilage transition through both pin colours.
+        float pinWeight = 1.-.44*connective;
+        if (selected > 0.0 && abs(surface.w-selected) < .25)
+          tint = mix(tint,vec3(.56,.98,.07)*(1.+relief*.65),pinWeight);
+        else if (secondary > 0.0 && abs(surface.w-secondary) < .25)
+          tint = mix(tint,vec3(.130,.658,.956)*(1.+relief*.65),pinWeight);
         float occlusion = mix(.14,1.0,pow(surface.z, .82));
         diffuseColor.rgb = tint * occlusion;
       `
@@ -117,7 +144,7 @@ export function tissueMaterial(bone: boolean, region: T.IUniform<number>, select
         .replace(
           "#include <roughnessmap_fragment>",
           `#include <roughnessmap_fragment>
-      roughnessFactor = clamp(roughnessFactor - .094*connective - relief*.09,.33,.66);
+      roughnessFactor = clamp(roughnessFactor - ${bone ? 0.27 : 0.092}*connective - relief*.117,.32,.74);
       `
         )
         .replace(
