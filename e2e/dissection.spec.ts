@@ -39,3 +39,50 @@ test("dissection follows a pair and returns to it after inspecting either side",
   await expect(picker).toBeHidden();
   await expect(button("Quadriceps")).toBeInViewport();
 });
+
+test("a left joint close-up survives isolation, link sharing and mobile inspection", async ({
+  page,
+  browserName
+}) => {
+  test.skip(browserName !== "chromium", "WebGL2 fixture");
+  test.setTimeout(90000);
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "clipboard", {
+      value: {
+        writeText: async (link: string) => {
+          document.body.dataset.study = link;
+        }
+      }
+    });
+  });
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  await page.goto("/?exercise=squat&layer=dissect&at=0.79");
+  const picker = page.getByLabel("Dissection focus");
+  await picker.waitFor({ timeout: 30000 });
+  await picker.selectOption("inner");
+  const graph = button("Toggle joint guide");
+  await expect(graph).toContainText("Hip bend");
+  await button("Show left joint").click();
+  await button("Isolate pair").click();
+  await button("Copy exercise link").click();
+  const link = await page.locator("body").getAttribute("data-study");
+  expect(link).toContain("group=inner&side=left&pair=1");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(link!);
+  await expect(button("Show right joint")).toBeVisible({ timeout: 30000 });
+  await expect(button("Isolate pair")).toHaveAttribute("aria-pressed", "true");
+  await graph.click();
+  await expect(page.getByLabel("Illustrative joint bend")).toContainText("L Hip");
+  await graph.click();
+  await expect(button("Isolate pair")).toHaveAttribute("aria-pressed", "true");
+  await button("Adductor magnus").click();
+  await expect(page.getByRole("region", { name: "Structure study" })).toContainText("Left");
+  await button("Close structure").click();
+  await picker.selectOption("cap");
+  await expect(graph).toContainText("Arm lift");
+  await picker.selectOption("menisci");
+  await expect(graph).toContainText("Knee bend");
+  await expect(button("Medial")).toBeInViewport();
+  await expect(button("Lateral")).toBeInViewport();
+  await expect(button("Isolate pair")).toHaveAttribute("aria-pressed", "false");
+});

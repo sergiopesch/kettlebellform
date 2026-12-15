@@ -81,3 +81,22 @@ describe("study links", () => {
     );
   });
 });
+
+it("keeps the selected side and framing of an isolated joint window", () => {
+  const state = {
+    ...base,
+    view: { yaw: 2.68, pitch: 0.02, zoom: 3.85 },
+    layer: "dissect",
+    specimen: "inner",
+    left: true,
+    pairOnly: true
+  };
+  const url = new URL(studyLink("https://example.test/", state));
+  expect(readStudy(url.search)).toMatchObject({
+    left: true,
+    pairOnly: true,
+    specimen: "inner",
+    view: state.view
+  });
+  expect(studyLink(url.href, { ...state, layer: "muscles" })).not.toContain("side=");
+});

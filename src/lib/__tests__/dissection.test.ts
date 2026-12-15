@@ -6,9 +6,9 @@ import { SkinnedMesh } from "three";
 import { expect, it } from "vitest";
 import { createAtlas, decodeAtlas } from "../atlas";
 import { decodeMotion, motionView } from "../motionLod";
-import { movementRig } from "../movementRig";
+import { jointSample, movementRig } from "../movementRig";
 import { lessons } from "../movements";
-import { dissectionAt, specimenKey, specimens, specimenYaw } from "../studyFocus";
+import { dissectionAt, jointStudies, specimenKey, specimens, specimenYaw } from "../studyFocus";
 
 async function unpack(path: string) {
   return Uint8Array.from(gunzipSync(await readFile(new URL(path, import.meta.url)))).buffer;
@@ -28,7 +28,7 @@ function pose() {
 it("shows exactly the named muscle meshes with two anchored labels across all groups and phases", () => {
   const phases = lessons.flatMap((lesson) => lesson.frames.map((_, i) => dissectionAt(lesson, i, "phase")));
   expect(phases).toHaveLength(40);
-  expect(Object.keys(specimens)).toHaveLength(12);
+  expect(Object.keys(specimens)).toHaveLength(20);
   for (const specimen of [...phases, ...Object.values(specimens)]) {
     pose();
     body.select(null, specimen);
@@ -132,4 +132,61 @@ it("isolates muscle, bone and mixed pairs without losing the moving midpoint or 
   }
   body.clear();
   expect(surface.geometry).toBe(muscles.geometry);
+});
+
+it("tracks the selected joint on either side without drawing the opposite limb", () => {
+  for (const key of Object.keys(jointStudies) as (keyof typeof jointStudies)[]) {
+    for (const side of ["Left", "Right"] as const) {
+      const study = dissectionAt(squat, 1, key, side, true);
+      expect(study.visible.every((name) => name.endsWith(" · " + side))).toBe(true);
+      for (const t of [0, 0.48, 0.79]) {
+        const rig = movementRig(atlas.bind, "squat", t);
+        body.update(rig, true, 0);
+        body.select(null, study);
+        const suffix = side === "Left" ? "L" : "R";
+        const region = study.joint!.region;
+        const center = rig[`${region}${suffix}`].position.clone();
+        if (region === "hip") center.lerp(rig[`knee${suffix}`].position, 0.25);
+        if (region === "shoulder") center.lerp(rig[`elbow${suffix}`].position, 0.17);
+        // The rigid shank glides up to 3.64 mm about the planted ankle.
+        // The camera follows that surface, not just the primary pose line.
+        const bound = region === "knee" ? 0.004 : region === "hip" ? 0.001 : 1e-6;
+        expect(body.anchor()!.distanceTo(center), key).toBeLessThan(bound);
+        for (const part of study.structures) {
+          expect(body.landmark(part.name), part.name).toBeDefined();
+          const other = part.name.replace(side, side === "Left" ? "Right" : "Left");
+          expect(body.landmark(other)).toBeUndefined();
+        }
+      }
+    }
+  }
+  body.clear();
+});
+
+it("measures the selected side throughout a march and the upper arm relative to the torso", () => {
+  const march = lessons.find((lesson) => lesson.id === "march")!;
+  const left = dissectionAt(march, 1, "inner", "Left", true).joint!;
+  const right = dissectionAt(march, 1, "inner", "Right", true).joint!;
+  const raisingLeft = movementRig(atlas.bind, "march", 0.25);
+  const raisingRight = movementRig(atlas.bind, "march", 0.75);
+  const lift = jointSample(march, raisingLeft, 0.25, left);
+  expect(lift.points[1]).toBe(raisingLeft.hipL.position);
+  expect(lift.angle).toBeGreaterThan(jointSample(march, raisingLeft, 0.25, right).angle + 30);
+  expect(jointSample(march, raisingRight, 0.75, right).angle).toBeCloseTo(lift.angle, 0);
+  expect(jointSample(march, raisingRight, 0.75, left).angle).toBeLessThan(20);
+
+  const press = lessons.find((lesson) => lesson.id === "press")!;
+  const raised = movementRig(atlas.bind, "press", 0.51);
+  const shoulder = dissectionAt(press, 2, "cap", "Right", true).joint!;
+  const arm = jointSample(press, raised, 0.51, shoulder);
+  expect(arm.joint).toBe("Arm");
+  expect(arm.angle).toBeGreaterThan(150);
+  expect(jointSample(press, raised, 0.51).joint).toBe("Elbow");
+  const hinge = movementRig(atlas.bind, "rdl", 0.48);
+  const point = hinge.shoulderR.position.clone();
+  // A hanging upper arm parallel to a tilted trunk gives zero elevation.
+  const down = point.clone().set(0, -0.3, 0).applyQuaternion(hinge.torso.rotation);
+  hinge.elbowR.position.copy(point).add(down);
+  expect(jointSample(lessons[6], hinge, 0.48, shoulder).angle).toBe(0);
+  expect(hinge.shoulderR.position).toEqual(point);
 });

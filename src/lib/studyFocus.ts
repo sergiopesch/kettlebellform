@@ -1,3 +1,4 @@
+import type { JointFocus } from "./movementRig";
 import type { Movement } from "./movements";
 import { phaseAnatomy } from "./phaseAnatomy";
 
@@ -5,8 +6,10 @@ import { phaseAnatomy } from "./phaseAnatomy";
 // sides for the named sets; the two callouts are specific anatomical parts.
 type Target = { name: string; label: string };
 export type Dissection = {
+  joint?: JointFocus & { view: { yaw: number; pitch: number; zoom: number } };
   title: string;
   pairOnly?: boolean;
+  local?: boolean;
   explanation: string;
   structures: readonly [Target, Target];
   visible: readonly string[];
@@ -25,7 +28,7 @@ function group(title: string, explanation: string, a: Entry, b: Entry, ...others
   };
 }
 
-export const specimens = {
+export const muscleGroups = {
   glutes: group(
     "Gluteal muscles",
     "Rotate to the back. Gluteus medius sits partly under maximus, with minimus deeper still.",
@@ -128,12 +131,146 @@ export const specimens = {
   )
 };
 
+type Side = "Left" | "Right";
+
+function closeUp(
+  region: JointFocus["region"],
+  title: string,
+  explanation: string,
+  view: [number, number, number],
+  a: Entry,
+  b: Entry,
+  ...context: string[]
+) {
+  const [yaw, pitch, zoom] = view;
+  return {
+    ...group(title, explanation, a, b, ...context),
+    joint: { region, side: "R" as const, view: { yaw, pitch, zoom } }
+  };
+}
+
+// A named local window keeps the relevant bones and neighbouring tissues
+// together. Keep both sides in the capacity calculation for tissueWindow.
+export const jointStudies = {
+  inner: closeUp(
+    "hip",
+    "Inner thigh",
+    "Trace adductor magnus down the inner thigh. Beside it, the long head of biceps femoris continues past the knee.",
+    [-2.68, 0.02, 3.85],
+    ["Adductor magnus", "Adductor magnus"],
+    ["Long head of biceps femoris", "Biceps femoris"],
+    "Hip bone",
+    "Femur",
+    "Adductor brevis",
+    "Semimembranosus muscle"
+  ),
+  front: closeUp(
+    "hip",
+    "Front of hip",
+    "Follow rectus femoris from the pelvis over the front of the thigh. It crosses both the hip and knee.",
+    [-0.81, 0.08, 4.2],
+    ["Rectus femoris muscle", "Rectus femoris"],
+    ["Femur", "Femur"],
+    "Hip bone",
+    "Iliacus muscle",
+    "Tensor fasciae latae",
+    "Sartorius muscle"
+  ),
+  patella: closeUp(
+    "knee",
+    "Kneecap",
+    "Look from the side. The kneecap glides along the femoral groove and tilts as the knee bends.",
+    [-1.19, 0.09, 7.3],
+    ["Patella", "Patella"],
+    ["Femur", "Femur"],
+    "Tibia",
+    "Rectus femoris muscle"
+  ),
+  menisci: closeUp(
+    "knee",
+    "Knee menisci",
+    "With the femur hidden, compare the two cartilage pads on the shin. The medial meniscus sits on the inner side.",
+    [-0.38, 1.04, 8],
+    ["Medial meniscus", "Medial"],
+    ["Lateral meniscus", "Lateral"],
+    "Tibia",
+    "Fibula"
+  ),
+  cap: closeUp(
+    "shoulder",
+    "Shoulder cap",
+    "The middle part of the deltoid wraps over the upper arm. Follow its origin on the shoulder blade as the arm rises.",
+    [-1.27, 0.14, 6.2],
+    ["Acromial part of deltoid muscle", "Middle deltoid"],
+    ["Scapula", "Scapula"],
+    "Humerus",
+    "Clavicle",
+    "Clavicular part of deltoid muscle",
+    "Scapular spinal part of deltoid muscle"
+  ),
+  biceps: closeUp(
+    "shoulder",
+    "Biceps origins",
+    "Both heads start on the shoulder blade. The long tendon runs through a groove on the upper arm.",
+    [-0.45, 0.05, 5.9],
+    ["Short head of biceps brachii", "Short head"],
+    ["Long head of biceps brachii", "Long head"],
+    "Scapula",
+    "Humerus",
+    "Clavicle"
+  ),
+  flexors: closeUp(
+    "elbow",
+    "Elbow flexors",
+    "Brachialis attaches to the ulna. Brachioradialis continues down the forearm toward the thumb side of the wrist.",
+    [-1.17, 0.15, 5.8],
+    ["Brachialis muscle", "Brachialis"],
+    ["Brachioradialis muscle", "Brachioradialis"],
+    "Humerus",
+    "Ulna",
+    "Radius"
+  ),
+  triceps: closeUp(
+    "elbow",
+    "Back of elbow",
+    "Track the triceps toward the point of the elbow. All three heads transmit force to the ulna.",
+    [-2.38, 0.1, 6.5],
+    ["Long head of triceps brachii", "Long head"],
+    ["Lateral head of triceps brachii", "Lateral head"],
+    "Humerus",
+    "Ulna",
+    "Radius",
+    "Medial head of triceps brachii"
+  )
+};
+export const specimens = { ...jointStudies, ...muscleGroups };
+
 export type Specimen = keyof typeof specimens | "phase";
 export function specimenKey(key: string | null): Specimen {
   return key && Object.hasOwn(specimens, key) ? (key as keyof typeof specimens) : "phase";
 }
-export function dissectionAt(movement: Movement, index: number, key: Specimen): Dissection {
-  if (key !== "phase") return specimens[key];
+export function dissectionAt(
+  movement: Movement,
+  index: number,
+  key: Specimen,
+  side: Side = "Right",
+  local = false
+): Dissection {
+  if (key !== "phase") {
+    const study: Dissection = specimens[key];
+    if (!study.joint) return study;
+    function atSide(target: Target) {
+      return { ...target, name: target.name.replace(/ · Right$/, " · " + side) };
+    }
+    const [a, b] = study.structures;
+    return {
+      ...study,
+      joint: { ...study.joint, side: side === "Left" ? "L" : "R" },
+      structures: [atSide(a), atSide(b)],
+      visible: local ? study.visible.filter((n) => n.endsWith(" · " + side)) : study.visible,
+      local
+    };
+  }
   const phase = phaseAnatomy(movement, index);
   return { ...phase, title: "Phase anatomy", visible: phase.structures.map((p) => p.name) };
 }

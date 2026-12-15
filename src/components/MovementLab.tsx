@@ -50,7 +50,14 @@ import type { AtlasPart, AtlasSelection } from "../lib/atlas";
 import type { createStage } from "../lib/athleteScene";
 import { BendChart, Library, Sequence } from "./StudyPanels";
 import { cover, pad, paintBend, study as phaseImage } from "./studyDisplay";
-import { dissectionAt, specimenKey, specimens, specimenYaw } from "../lib/studyFocus";
+import {
+  dissectionAt,
+  jointStudies,
+  muscleGroups,
+  specimenKey,
+  specimens,
+  specimenYaw
+} from "../lib/studyFocus";
 import { useOrbit } from "./useOrbit";
 import { home, views, readStudy, studyLink } from "../lib/studyLink";
 import { AtlasFinder } from "./AtlasFinder";
@@ -85,6 +92,7 @@ export function MovementLab({ Recorder, openSwing }: Props) {
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState(0.5);
   const [mode, setMode] = useState<Mode>(() => layers.find(([id]) => id === initial.layer)?.[0] ?? "muscles");
+  const [left, setLeft] = useState(initial.left);
   const [pairOnly, setPairOnly] = useState(initial.pairOnly);
   const [specimen, setSpecimen] = useState(() => specimenKey(initial.specimen));
   const [spread, setSpread] = useState(initial.spread);
@@ -121,12 +129,13 @@ export function MovementLab({ Recorder, openSwing }: Props) {
       : mode === "peel" || mode === "explode"
         ? "muscles"
         : mode;
-  const isolatePair = pairOnly && view.zoom > 1.3;
+  const close = view.zoom > 1.3;
+  const isolatePair = pairOnly && close;
   const study = useMemo(() => {
     if (mode !== "dissect" || selection || !ready) return;
-    const pair = dissectionAt(movement, phaseIndex, specimen);
+    const pair = dissectionAt(movement, phaseIndex, specimen, left ? "Left" : "Right", close);
     return isolatePair ? { ...pair, pairOnly: true } : pair;
-  }, [mode, selection, ready, movement, phaseIndex, specimen, isolatePair]);
+  }, [mode, selection, ready, movement, phaseIndex, specimen, isolatePair, left, close]);
   const labels = useMemo(
     () => study?.structures ?? teachingPins(movement, phaseIndex, active === "skeleton"),
     [movement, phaseIndex, active, study]
@@ -267,7 +276,8 @@ export function MovementLab({ Recorder, openSwing }: Props) {
         const [x, y] = points[1];
         text.setAttribute("x", String(Math.max(55, Math.min(svg.clientWidth - 70, x - 76))));
         text.setAttribute("y", String(Math.max(42, Math.min(svg.clientHeight - 30, y + 20))));
-        text.textContent = joint + " " + angle + "°";
+        const side = study?.joint ? study.joint.side + " " : "";
+        text.textContent = side + joint + " " + angle + "°";
       }
     }
     if (showPins && !closePair)
@@ -338,6 +348,7 @@ export function MovementLab({ Recorder, openSwing }: Props) {
       index,
       layer: mode,
       specimen,
+      left: left && Object.hasOwn(jointStudies, specimen),
       pairOnly: isolatePair,
       time,
       cut,
@@ -381,13 +392,18 @@ export function MovementLab({ Recorder, openSwing }: Props) {
     const scale = (name: string) => stage.current?.zoomFor(name) ?? 2;
     const yaw = reorient ? specimenYaw(first.name) : view.yaw;
     const zoom = Math.min(6, scale(first.name), scale(second.name));
-    setView({ ...view, yaw, zoom });
+    if (pair.joint) {
+      const frame = pair.joint.view;
+      setView({ ...frame, yaw: left ? -frame.yaw : frame.yaw });
+    } else setView({ ...(reorient ? home : view), yaw, zoom });
     setTrail(false);
     setPins(true);
   };
   const togglePath = () => {
-    savedView.current = null;
-    clear();
+    if (!study?.local) {
+      savedView.current = null;
+      clear();
+    }
     setTrail(!trail);
   };
   const play = () => setPlaying((value) => !value);
@@ -520,8 +536,15 @@ export function MovementLab({ Recorder, openSwing }: Props) {
                     }}
                   >
                     <option value="phase">Phase anatomy</option>
+                    <optgroup label="Joint close-ups">
+                      {Object.entries(jointStudies).map(([id, group]) => (
+                        <option value={id} key={id}>
+                          {group.title}
+                        </option>
+                      ))}
+                    </optgroup>
                     <optgroup label="Muscle groups">
-                      {Object.entries(specimens).map(([id, group]) => (
+                      {Object.entries(muscleGroups).map(([id, group]) => (
                         <option value={id} key={id}>
                           {group.title}
                         </option>
@@ -672,6 +695,19 @@ export function MovementLab({ Recorder, openSwing }: Props) {
             </div>
             {showPins && closePair && (
               <div className="pair-key">
+                {study.joint && (
+                  <button
+                    className="joint-side"
+                    aria-label={left ? "Show right joint" : "Show left joint"}
+                    title={left ? "Show right joint" : "Show left joint"}
+                    onClick={() => {
+                      setLeft(!left);
+                      setView((v) => ({ ...v, yaw: -v.yaw }));
+                    }}
+                  >
+                    {left ? "L" : "R"}
+                  </button>
+                )}
                 {study.structures.map((item, i) => (
                   <button
                     key={item.name}
@@ -819,7 +855,11 @@ export function MovementLab({ Recorder, openSwing }: Props) {
                   <button
                     aria-label="Movement path"
                     title={
-                      movement.id === "march" ? "Hip bend and right knee path" : "Joint bend and handle path"
+                      study?.local
+                        ? "Show the selected joint angle"
+                        : movement.id === "march"
+                          ? "Hip bend and right knee path"
+                          : "Joint bend and handle path"
                     }
                     aria-pressed={trail}
                     onClick={togglePath}
@@ -938,8 +978,9 @@ export function MovementLab({ Recorder, openSwing }: Props) {
         </p>
         <p>
           Use 1–4 to jump to a phase. Focus the model and use the arrows to rotate, + or − to zoom, and Space
-          to play. The curve shows model bend from straight. Hip and knee use a side projection. Elbow bend
-          uses the full 3D angle.
+          to play. In a joint close-up the graph follows the selected side. Hip and knee bend use a side projection.
+          Elbow bend uses the 3D angle from straight. Arm lift measures upper arm elevation from the side
+          of the torso. Tap the graph to see the angle on the model.
         </p>
         <p>
           Each demonstration shows one variation. Colours and labels identify structures. They do not indicate

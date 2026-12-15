@@ -28,6 +28,7 @@ export function readStudy(search: string) {
     part: params.get("part"),
     isolated: params.get("solo") === "1",
     hideBones: params.get("bones") === "0" && params.get("solo") === "1",
+    left: params.get("side") === "left",
     specimen: params.get("group"),
     pairOnly: params.get("pair") === "1",
     trail: params.get("path") === "1",
@@ -41,6 +42,7 @@ export function studyLink(
     index: number;
     layer: string;
     specimen?: string;
+    left?: boolean;
     pairOnly?: boolean;
     time: number;
     cut: number;
@@ -57,8 +59,10 @@ export function studyLink(
   p.set("exercise", lessons[state.index].id);
   p.set("layer", state.layer);
   p.set("at", round(state.time));
-  if (state.layer === "dissect" && state.specimen && state.specimen !== "phase")
+  if (state.layer === "dissect" && state.specimen && state.specimen !== "phase") {
     p.set("group", state.specimen);
+    if (state.left) p.set("side", "left");
+  }
   if (state.layer === "dissect" && state.pairOnly) p.set("pair", "1");
   if (state.layer === "peel" && state.cut !== 0.5) p.set("cut", round(state.cut));
   if (state.layer === "explode" && state.spread !== 0.67) p.set("spread", round(state.spread));

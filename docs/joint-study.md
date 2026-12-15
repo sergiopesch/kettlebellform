@@ -1,114 +1,187 @@
 # Joint motion and tissue contact in KB FORM
 
-The strongest visual change is at the top of a press. The original shoulder folded inward where the upper arm turned away from the shoulder blade. The revised deltoid curves around the upper arm. A few points still pass inside the humerus. This study compares the geometry to the [previous release](https://github.com/sergiopesch/kettlebellform/tree/ec79742157f35ee4ed098cdefe0ed72c855cc754) using the same anatomy, lessons, sample times and units.
+At the top of the swing, the previous atlas placed part of the short head of the left biceps deep inside the humerus. At 61% of the rep, 57 of its 502 vertices were more than 1 mm inside the bone. On the revised surface, the count is zero. The greatest sampled depth fell from 11.54 to 0.47 mm. Some shallower overlaps remain.
+
+Try **Kettlebell swing → Dissect → Biceps origins**. Tap **R** to follow the left shoulder. Pause at **Float**, then scrub back toward the backswing. Follow the two tendons toward their different origins. [Eight joint close-ups](movement-lab.md#explore-the-anatomy) follow the same joint on either side through all ten exercises.
 
 ## What changed
 
-| Area | Problem | Approach |
+| Region | Motion problem | Change to this atlas |
 | --- | --- | --- |
-| Shoulder | Linear blending between nearly opposing rotations collapsed tissue. The back of the arm stretched sharply. | [Separate paths](../src/lib/shoulderWrap.ts) for the three deltoid heads, cuff, long triceps and broad sheets. Two intermediate rotations per path, moving centres for broad sheets and a continuous angular branch through overhead reach. A medial offset of up to 8 mm guides the long triceps head past the lateral head as the elbow moves inward. |
-| Hip | Thigh muscles collapsed near the pelvis while the long hamstrings gained volume. | Fit shape corrections for 16 tissues per side, including the adductor magnus as a moving contact partner. Preserve the rigid pelvis and thigh transforms. |
-| Elbow | The forearm clipped the upper arm at the curl and rack. A fit to bent arms also distorted a relaxed arm. | Fit 16 tissues per side against the humerus, radius, ulna and nearby tissues. Include the relaxed left arm in a march and the near-straight swing in the calibration. |
-| Knee | The tibia crossed into the femur as the knees tracked outward. The kneecap pulled away from the insertion below it. | [Rotate about the shin axis](../src/lib/kneeTracking.ts) while preserving ankle and knee positions. Fit separate curves for patellar translation and tilt. Route tissues over and behind the condyles. |
-| Camera replay | Independent bounds on individual segment directions allowed a knee or elbow to fold backwards in a noisy frame. | [Project the two segment pitches](../src/lib/athleteRig.ts) together, sharing the excess equally. Carry the forearm with the upper arm during a shoulder adjustment. Only the display pose changes. |
+| Hip | The adductors crossed the hamstrings and the front of rectus femoris folded into the femur. | [Separate guides](../src/lib/hipTracking.ts) carry the inner, posterior and anterior compartments in the thigh frame. The long hamstrings come back to a pelvic anchor. The upper rectus follows a guide near the anterior inferior iliac spine. |
+| Shoulder | Upper biceps and cuff fibres ran into the humerus. | [Separate wrap paths](../src/lib/shoulderWrap.ts) for the short biceps head and supraspinatus. Shoulder position relative to the upper arm affects the path during inward and outward travel. |
+| Elbow | Correcting one side of a contact left the neighboring tissue fixed. | The [offline fit](../scripts/bake-contact.py) adjusts 22 tissues per arm, including extensors and deep finger flexors. The same method adjusts 24 tissues per hip. Each side has its own calibration. |
+| Knee | Turning the shin in place still allowed its upper surface to intersect the femur. | The [rig](../src/lib/kneeTracking.ts) couples axial rotation to a small glide, using a rotation about the ankle. The menisci move separately. Each gastrocnemius head wraps around a different condyle. |
 
-The shoulder calibration considers [biplane X-ray and bone-pin observations](biomechanics-literature.md#overhead-reach). The observed change in scapular upward rotation between 30° and 120° of arm elevation varied by over 16° among the 20 biplane traces. The rig uses a fixed shoulder centre and cannot reproduce independent scapular translation. The [knee model](biomechanics-literature.md#knee-flexion-and-the-kneecap) borrows the idea of separating patellar travel and tilt from OpenSim. The offsets and timing are fitted to these meshes. None of the data measures an individual user under load.
+The [review of 20 papers](contact-evidence.md) led to separate checks for three issues. A low count of enclosed vertices can miss two edges crossing. A good total volume can hide a folded surface. A good fit at a control orientation can miss a collision between controls. The results below include triangle crossings at the knee, local distortion around three joints and a separate test between the illustrated poses.
 
-The swing replay uses 0–140° of projected knee and elbow bend, approximately −20–140° at the hip and −60–180° of forward upper arm travel relative to the trunk. These are rendering guardrails chosen to prevent reversals and complete folds. They have no role in scoring, prescribing exercise range or editing the video. The [rig tests](../src/lib/__tests__/athleteRig.test.ts) cover bad inputs. A comparison at 0.001 intervals over all ten lessons plus the two bundled example swings produced identical primary pose transforms on both models before and after these guards.
+The [shoulder data](biomechanics-literature.md#overhead-reach) show substantial variation in scapular rotation. The model retains a fixed shoulder centre and cannot represent independent scapular translation. The [OpenSim knee model](biomechanics-literature.md#knee-flexion-and-the-kneecap) and the [Smith model in OpenSim-JAM](https://github.com/opensim-jam-org/jam-resources/blob/73306a0f8dce2e31fea2095a27dd449bcd14d9b7/models/knee_healthy/smith2019/smith2019.osim#L4974) informed the separation of bone, meniscus and muscle paths. The coefficients here come from fitting the atlas. They do not describe any individual's movement, tissue forces or joint pressure.
+
+The primary exercise poses, camera recordings and movement scoring are unchanged. The existing [display limits](../src/lib/athleteRig.ts) still guard against backward or folded joints in noisy swing replays. Only the anatomical illustration uses the new secondary transforms and surface offsets.
 
 ## How the shape fit works
 
-1. [Export the Three.js skeleton](../scripts/contact-samples.mjs) before applying muscle corrections. Work in millimetres. The same animation can be replayed, reversed or scrubbed with no simulation history.
-2. [Fit each region offline](../scripts/bake-contact.py). Start from linear blend skinning. Alternate proper local rotations obtained by singular value decomposition with a sparse global fit of the rotated rest edges. Use positive, bounded inverse edge lengths and increase fidelity near estimated longitudinal tips. This adapts the [as-rigid-as-possible method](deformation-literature.md#preserving-shape-around-an-obstacle). The tips are geometric approximations to attachments.
-3. Nudge each named shell toward its original signed volume using the volume gradient, limiting a step to 2 mm. Estimate contact from the nearest triangle, retaining inward hits supported by a winding number over 0.5. Share the displacement with the opposite triangle according to its barycentric coordinates when both tissues can move. Protect shallow pre-existing bone contact up to 0.75 mm. The thresholds are numerical tolerances.
-4. Alternate nine local/global fits with volume and contact updates, then four contact passes. Taper the displacement outside the affected region. Relax overlong edges for up to 16 passes to reduce spikes when nearest points land on opposite sides of a bone. This last step can reintroduce some contact.
-5. Transform offsets back into bind space. Cap their length at 50 mm and quantize each coordinate in 0.4 mm steps. Pack only nonzero vertex rows. The four fields contain offsets for 17,724 of the 173,615 muscle vertices. The [atlas description](atlas.md) gives the format, build instructions, attribution and license.
-6. [At playback](../src/lib/poseCorrectives.ts), evaluate a Gaussian kernel on the relative orientation of the two segments. For unit quaternions `q` and `c` the kernel is `exp(((q · c)² − 1) / 0.075)`. Squaring the dot product gives the same result for both quaternion signs. Subtract the product of their kernels against identity to preserve the bind pose. Solve the regularized system offline with diagonal term 0.005. There are 11 controls per hip and 7 left and 10 right elbow controls. The right arm has additional controls for unilateral lifts.
-7. Apply the sparse field to the original positions plus any exploded-view translation. Refresh affected surface normals. The unlit comparison pose owns its own position buffer. Picking, dissection, playback and Blender export all read the corrected positions.
+1. [Export the Three.js skeleton](../scripts/contact-samples.mjs) before applying the offsets. Use the same two skinning influences as the renderer. Work in millimetres.
+2. Fit each region offline. Alternate proper rotations from singular value decomposition with a sparse global fit of the rotated rest edges. This adapts the [as-rigid-as-possible method](deformation-literature.md#preserving-shape-around-an-obstacle). Increase fidelity near the tips of each shell's longest principal axis. These tips approximate attachments.
+3. Use a second linear solve to spread each local correction through neighboring vertices on the same shell. Take steps of at most 2 mm along the smoothed signed-volume gradient. Estimate contacts from the nearest triangle, requiring a winding number over 0.5 for inward projections. Allow up to 0.25 mm of existing bone penetration. Share the correction between a muscle vertex and its opposing muscle triangle using barycentric coordinates and mobility weights.
+4. Run ten local and global fit iterations. Taper the displacement outside each region. Alternate nine contact passes with bounds on both long and short edges. Finish with four edge passes. This limits spikes but can reintroduce contact. The thresholds are model parameters, with no clinical interpretation.
+5. Transform each offset back to bind space and limit its length to 50 mm. For each vertex, use the smallest multiple of 0.05 mm up to 0.4 mm that fits every coordinate over all poses in a signed byte. The four fields cover 35,829 of 173,615 muscle vertices. The [atlas documentation](atlas.md) gives the format, license and build steps.
+6. Interpolate in relative joint orientation. For unit quaternions `q` and `c`, use `exp(((q · c)² − 1) / 0.052) × g(q) × g(c)`, where `g(q) = 1 − exp((q.w² − 1) / 0.001)`. The sign of a quaternion has no effect. The narrow gate fades to zero at identity independently of the width of the interpolation. The inverse is computed offline with 0.001 diagonal regularization. There are 16 control poses per hip and 9 left and 14 right elbow controls.
+7. [At playback](../src/lib/poseCorrectives.ts), evaluate the sparse field from the current pose and recompute affected surface normals. Direct seeks, loop playback, comparison, isolation, ray picking, 4K export and Blender use the same corrected positions. Lower-detail playback can use a subset of triangles. No time integration is needed.
 
-The fit is a surface approximation. It supplies no measured fibres, force, pressure, material law, or continuous collision guarantee. In the 64 fitted bind meshes, 104,337 distinct edges have two incident triangles, 426 have four and 14 have six. The two directions balance at each edge, but 58 of the meshes contain a nonmanifold edge. A signed volume ratio helps detect collapse. Folded or overlapping sheets can cancel in this sum.
+The atlas has open and nonmanifold regions. Signed volume and edge lengths are geometric diagnostics. They cannot establish physical conservation, material properties, muscle activation or tissue strain.
 
 ## Measurements
 
-The independent [contact audit](../scripts/measure-contact.py) samples the full-resolution posed triangle meshes returned by Three.js. Each lift contributes its four illustrated poses and a fifth sample at 71.3% of the cycle, a time omitted from the fit. A pose at a new time can still have a familiar joint orientation. Both sides are tested separately. All 100 side-and-pose observations describe a single template.
+The [previous release](https://github.com/sergiopesch/kettlebellform/blob/3b9928831c76a98684fc8380eeb1fab703182ac6/docs/joint-study.md) and the revised atlas use identical source topology. Arrows compare the two releases at matching poses. The [contact audit](../scripts/measure-contact.py) reads the full-resolution meshes after Three.js skinning. All measurements are from one anatomical template.
 
-Each number counts directed vertex-to-surface tests with a winding number above 0.5 and a nearest-triangle distance beyond the stated threshold. A vertex can count against multiple targets. The audit uses 24 tissues around each hip, 22 around each elbow, the three deltoid heads, and the named bones. Groups around the elbow include the proximal portions of two-joint muscles. Repeated poses count repeatedly. More densely sampled surfaces contribute more points. Existing attachment intersections count too. The totals cannot be interpreted as distinct injuries, collision volumes or percentages of anatomy that are correct.
-
-The columns compare the earlier and revised releases. The last column reports the deepest sampled point, in millimetres.
-
-| Directed tests | Over 1 mm | Over 4 mm | Maximum depth (mm) |
+| Sample set, both sides | Over 1 mm | Over 4 mm | Reduction over 4 mm |
 | --- | ---: | ---: | ---: |
-| Hip tissues against one another | 44,777 → 20,458 | 16,389 → 4,056 | 21.75 → 14.61 |
-| Hip tissues against pelvis and femur | 26,103 → 14,896 | 6,526 → 2,090 | 17.03 → 13.71 |
-| Arm and forearm tissues against one another | 12,759 → 6,373 | 334 → 74 | 6.03 → 6.05 |
-| Arm and forearm tissues against humerus, radius and ulna | 23,096 → 9,743 | 5,432 → 1,524 | 14.07 → 11.54 |
-| Deltoid against humerus | 3,784 → 1,390 | 1,501 → 4 | 16.47 → 4.52 |
-| Tibia against femur | 97 → 5 | 0 → 0 | 3.60 → 1.83 |
-| Femur against tibia | 37 → 1 | 2 → 0 | 4.13 → 1.05 |
-| Patella against femur | 0 → 0 | 0 → 0 | 0.13 → 0.00 |
-| Femur against patella | 0 → 0 | 0 → 0 | 0.00 → 0.00 |
+| 50 poses | 52,866 → 6,694 | 7,748 → 296 | 96.18% |
+| 40 midpoints | 43,555 → 7,955 | 6,655 → 643 | 90.34% |
 
-| Lift | Over 1 mm | Over 4 mm |
+Each lift contributes its four illustrated poses and one at 71.3% of the cycle. The second set tests halfway between consecutive illustrations, including the interval that wraps through the end of each cycle. The midpoint times are separate from the fitting schedule. A new time can still produce a familiar orientation. The samples are correlated and the thresholds are inspection choices.
+
+One count is a vertex inside a named target shell, with a winding number over 0.5 and nearest-triangle distance above the stated threshold. A vertex can count against multiple targets. Repeated poses and existing overlaps at attachments count. Dense meshes carry more weight. The numbers do not measure distinct collisions, overlap volume or exercise safety.
+
+### All ten lifts
+
+| Lift | 50 poses, over 1 mm | 50 poses, over 4 mm | Midpoints, over 1 mm | Midpoints, over 4 mm |
+| --- | ---: | ---: | ---: | ---: |
+| Kettlebell swing | 4,695 → 340 | 792 → 0 | 4,807 → 593 | 1,016 → 28 |
+| Goblet squat | 7,009 → 1,036 | 1,254 → 39 | 4,806 → 1,078 | 683 → 94 |
+| Deadlift | 6,661 → 886 | 1,355 → 36 | 5,368 → 1,545 | 1,213 → 253 |
+| Single-arm row | 7,043 → 554 | 1,169 → 26 | 5,915 → 504 | 963 → 23 |
+| Strict press | 3,795 → 491 | 182 → 19 | 3,137 → 364 | 160 → 1 |
+| Split squat | 6,031 → 877 | 973 → 53 | 5,331 → 1,011 | 1,014 → 42 |
+| Romanian deadlift | 6,441 → 823 | 1,186 → 53 | 4,795 → 1,274 | 897 → 168 |
+| Two-hand curl | 3,344 → 536 | 245 → 26 | 2,960 → 500 | 208 → 10 |
+| Push press | 3,693 → 636 | 200 → 32 | 3,082 → 374 | 175 → 2 |
+| Suitcase march | 4,154 → 515 | 392 → 12 | 3,354 → 712 | 326 → 22 |
+
+The count over 1 mm decreased in all 180 comparisons of one side at one pose. The count over 4 mm decreased in 174. The six increases were all on the right.
+
+| Lift | Cycle | Samples over 4 mm |
 | --- | ---: | ---: |
-| Swing | 10,280 → 4,695 | 2,663 → 792 |
-| Goblet squat | 15,446 → 7,009 | 4,882 → 1,254 |
-| Deadlift | 12,817 → 6,661 | 4,411 → 1,355 |
-| Row | 14,338 → 7,043 | 5,064 → 1,169 |
-| Strict press | 8,094 → 3,795 | 1,415 → 182 |
-| Split squat | 13,623 → 6,031 | 3,573 → 973 |
-| Romanian deadlift | 12,511 → 6,441 | 4,308 → 1,186 |
-| Curl | 6,757 → 3,344 | 567 → 245 |
-| Push press | 8,579 → 3,693 | 1,679 → 200 |
-| March | 8,208 → 4,154 | 1,622 → 392 |
-| **All 50 poses** | 110,653 → 52,866 | 30,184 → 7,748 |
-| Subset at the 10 additional times | 22,229 → 11,648 | 5,981 → 1,685 |
+| Romanian deadlift | 0.0% | 24 → 26 |
+| Goblet squat | 14.5% | 16 → 19 |
+| Goblet squat | 89.5% | 17 → 40 |
+| Deadlift | 39.0% | 24 → 33 |
+| Deadlift | 65.5% | 24 → 36 |
+| Romanian deadlift | 14.0% | 25 → 44 |
 
-**Counting all tested pairs together, both counts fell in every matched side-and-pose observation.** There are still local regressions. Peak depth between the arm tissues rose from 6.03 to 6.05 mm, even though their count over 4 mm fell from 334 to 74. The deepest muscle-to-muscle sample was 14.61 mm at the left hip on the way up from a squat, between adductor magnus and the long head of biceps femoris. Some calf and meniscus overlaps remain outside this audit.
+The deepest remaining sample in the first set was **8.91 mm** at 71.3% of the squat. The midpoint tests revealed **11.46 mm** at 38% of the Romanian deadlift. Both involved the left adductor minimus inside the long head of biceps femoris. In the right hip, tensor fasciae latae can still cross rectus femoris. Other muscle pairs outside the tested sets may also intersect.
 
-### Shape checks
+### Which surfaces improved?
 
-Across 7,137,200 edge samples of at least 1 mm at rest, the count below half of rest length changed from 30,158 to 9,008 and the count above double changed from 12,137 to 6,862. The maximum stretch ratio increased for some individual edges. These checks measure triangulation distortion and cannot establish tissue strain.
+The table uses the 50 poses. Coverage estimates the fraction of a source group's resting area deeper than 4 mm. Each source vertex receives one third of each incident rest triangle's area. It contributes at most once per group per observation. The elbow group includes the upper ends of two-joint muscles. The patella and femur had zero enclosed vertices beyond either threshold in both versions. The denser triangle test below still found crossings in the previous release.
 
-- Adductor brevis at the bottom of the squat on the right retained 30.8% of bind signed volume before and 82.4% after.
-- Tensor fasciae latae at the bottom of the squat on the right retained 29.2% of bind signed volume before and 82.3% after.
-- The separate [knee test](../src/lib/__tests__/kneeTracking.test.ts) samples the first 48% of the squat at 2% intervals. The deepest sampled proximal tibia vertex inside the femur changed from 3.56 to 0.60 mm on the right and from 3.18 to 0.90 mm on the left. These peak values can occur at different frames.
+| Directed tests | Over 1 mm | Over 4 mm | Maximum depth (mm) | Rest area over 4 mm |
+| --- | ---: | ---: | ---: | ---: |
+| Hip tissue → other hip tissue | 20,458 → 3,084 | 4,056 → 189 | 14.61 → 8.91 | 0.4390% → 0.0208% |
+| Hip tissue → pelvis or femur | 14,896 → 411 | 2,090 → 27 | 13.71 → 6.72 | 0.1234% → 0.0025% |
+| Arm tissue → other arm tissue | 6,373 → 884 | 74 → 23 | 6.05 → 5.36 | 0.0081% → 0.0020% |
+| Arm tissue → humerus, radius or ulna | 9,743 → 1,298 | 1,524 → 57 | 11.54 → 7.15 | 0.0964% → 0.0088% |
+| Deltoid → humerus | 1,390 → 1,017 | 4 → 0 | 4.52 → 3.76 | 0.0022% → 0.0000% |
+| Tibia → femur | 5 → 0 | 0 → 0 | 1.83 → 0.00 | 0.0000% → 0.0000% |
+| Femur → tibia | 1 → 0 | 0 → 0 | 1.05 → 0.00 | 0.0000% → 0.0000% |
+
+### Bone crossings, menisci and calf
+
+The [knee audit](../scripts/measure-knee.py) tests both sides at 101 instants per exercise including both loop endpoints. One frame counts once for a bone pair if CGAL detects any triangle intersection. Pseudonormal signed distances supply the depth estimates here. The calf test uses 18 observations from nine selected poses. It includes only vertices within 95 mm vertically of the knee at rest and faces with all three vertices in that band.
+
+| Check | Original → revised |
+| --- | ---: |
+| Femur / Tibia frames with a crossing out of 2,020 | 326 → 0 |
+| Femur / Patella frames with a crossing out of 2,020 | 4 → 0 |
+| Tibia / Patella frames with a crossing out of 2,020 | 0 → 0 |
+| Meniscus into femur or tibia, peak depth (mm) | 5.444 → 0.963 |
+| Gastrocnemius into femur or tibia, peak depth (mm) | 6.243 → 1.802 |
+| Intersecting triangle pairs within individual gastrocnemius heads | 1,600 → 139 |
+
+The samples do not cover every instant. The simplified surfaces omit a full cartilage contact model. A small gap can also be an error. A reduction in peak depth can hide increases at other points.
+
+### Surface distortion and attachment drift
+
+On each rest triangle, the [local stretch test](contact-evidence.md#can-a-plausible-volume-hide-a-fold) measures the largest and smallest changes in length across directions. We count a triangle once if either exceeds twice or falls below half its rest length. A separate check counts individual edges of at least 1 mm at rest outside the same range. Both tables below cover the first 50 poses.
+
+| Muscle group | Fraction of rest area outside range | Edges outside range |
+| --- | ---: | ---: |
+| Hip | 2.751% → 1.462% | 11,593 → 373 |
+| Arm | 1.157% → 0.889% | 3,386 → 883 |
+| Deltoid | 1.394% → 1.152% | 891 → 531 |
+
+Some local extremes increased. The largest deltoid edge ratio went from 2.42 to 2.43. Signed volume ratios also remain imperfect. The smallest adductor brevis ratio moved from 0.688 to 0.984, while the smallest clavicular deltoid ratio barely changed from 0.792 to 0.793.
+
+The [attachment check](../scripts/measure-attachments.mjs) tracks vertices in the uppermost 2, 5 or 10 mm of each named muscle at rest, relative to the pelvis. Measure Euclidean distance to their rest positions in that frame. The table shows the 95th percentile displacement in millimetres, pooling vertices and poses from both sides. Each column uses a different patch width.
+
+| Muscle | 2 mm patch | 5 mm patch | 10 mm patch |
+| --- | ---: | ---: | ---: |
+| Rectus femoris muscle | 3.42 → 2.75 | 3.80 → 2.64 | 4.61 → 3.90 |
+| Long head of biceps femoris | 0.00 → 0.00 | 0.00 → 0.00 | 0.00 → 0.01 |
+| Semitendinosus muscle | 0.07 → 0.04 | 0.35 → 0.48 | 1.25 → 2.07 |
+| Adductor magnus | 0.88 → 0.16 | 1.59 → 1.17 | 1.67 → 4.87 |
+| Adductor brevis | 0.89 → 1.08 | 1.43 → 3.08 | 1.63 → 3.00 |
+| Adductor longus | 1.20 → 2.55 | 1.00 → 2.84 | 1.64 → 3.32 |
+
+Adductor magnus shows less displacement in the smaller patches but more when the patch extends to 10 mm. Adductor longus and brevis move farther at every width. These are approximate attachment regions. A wider patch may include tissue that should be free to move.
+
+### Motion between poses
+
+The [motion audit](../scripts/measure-continuity.mjs) tracks 39,726 vertex samples within 80 mm of the shoulders, elbows, hips and knees at rest. Each point is expressed in the moving joint frame with the proximal segment rotation removed. At 120 intervals per cycle, every sampled loop returned to its initial state. The largest frame-to-frame step rose from 12.95 to 13.23 mm. The largest edge-length change rose from 5.27 to 9.53 mm.
+
+The largest sampled change in velocity occurs at the right medial triceps during the push press. The second difference measures how far two consecutive displacement vectors differ. Its peak rose from 2.51 to 5.79 mm across the library. We resampled that lift to check for a jump.
+
+| Intervals per push press | Peak elbow step (mm) | Peak second difference (mm) | Peak edge-length change (mm) |
+| --- | ---: | ---: | ---: |
+| 120 | 13.23 | 5.79 | 9.53 |
+| 240 | 6.62 | 1.57 | 5.16 |
+| 480 | 3.31 | 0.41 | 2.59 |
+
+Each doubling roughly halves the step and quarters the second difference, consistent with fast, smooth motion at this location. The right arm still changes shape quickly. The measurements do not establish a realistic rate of tissue deformation or exclude collisions between samples.
 
 ### Pixel checks
 
-The [orthographic visibility test](../scripts/measure-visibility.mjs) examines 17 joint and pose combinations from −45°, −90° and −135°. It rasterizes a 720 × 720 centre crop of a 3840 × 2160 projection at 3 pixels/mm, filtering to a 120 mm radius around the joint. This is a triangle depth test, independent of lighting, playback mesh simplification and the kettlebell. The following are sums of the visible right-side bone pixels across the three angles.
+For each of 17 poses and regions, [rasterize](../scripts/measure-visibility.mjs) the full atlas from −45°, −90° and −135° with orthographic projection at three pixels per millimetre. Count visible pixels of a named right-side bone within a 120 mm radius of the joint, summing the three views. The field of view at 3840 × 2160 spans 1.28 × 0.72 m. Lighting, the kettlebell and interface elements are excluded.
 
-| View | Target | Original | Revised |
-| --- | --- | ---: | ---: |
-| press 0 · shoulder | Humerus | 70 | 70 |
-| press 0.31 · shoulder | Humerus | 1,273 | 425 |
-| press 0.51 · shoulder | Humerus | 4,053 | 503 |
-| push 0.34 · shoulder | Humerus | 132 | 67 |
-| push 0.52 · shoulder | Humerus | 4,053 | 503 |
-| row 0.49 · shoulder | Humerus | 92 | 92 |
-| swing 0.61 · shoulder | Humerus | 2,234 | 75 |
-| curl 0.5 · elbow | Humerus | 4,001 | 3,881 |
-| squat 0.48 · elbow | Humerus | 4,549 | 4,792 |
-| swing 0.19 · hip | Femur | 2,616 | 1,918 |
-| deadlift 0 · hip | Femur | 352 | 848 |
-| rdl 0.48 · hip | Femur | 966 | 368 |
-| squat 0.48 · hip | Femur | 1,727 | 2,121 |
-| squat 0 · knee | Femur | 5,370 | 5,414 |
-| squat 0.48 · knee | Femur | 10,232 | 6,544 |
-| split 0.5 · knee | Femur | 8,473 | 6,181 |
-| march 0.75 · knee | Femur | 6,296 | 5,518 |
+| Lift and cycle fraction | Region | Bone | Visible pixels |
+| --- | --- | --- | ---: |
+| Strict press 0 | shoulder | Humerus | 70 → 70 |
+| Strict press 0.31 | shoulder | Humerus | 425 → 102 |
+| Strict press 0.51 | shoulder | Humerus | 503 → 271 |
+| Push press 0.34 | shoulder | Humerus | 67 → 67 |
+| Push press 0.52 | shoulder | Humerus | 503 → 271 |
+| Single-arm row 0.49 | shoulder | Humerus | 92 → 91 |
+| Kettlebell swing 0.61 | shoulder | Humerus | 75 → 75 |
+| Two-hand curl 0.5 | elbow | Humerus | 3,881 → 5,285 |
+| Goblet squat 0.48 | elbow | Humerus | 4,792 → 5,284 |
+| Kettlebell swing 0.19 | hip | Femur | 1,918 → 2,993 |
+| Deadlift 0 | hip | Femur | 848 → 2,145 |
+| Romanian deadlift 0.48 | hip | Femur | 368 → 2,198 |
+| Goblet squat 0.48 | hip | Femur | 2,121 → 651 |
+| Goblet squat 0 | knee | Femur | 5,414 → 5,463 |
+| Goblet squat 0.48 | knee | Femur | 6,544 → 6,050 |
+| Split squat 0.5 | knee | Femur | 6,181 → 5,309 |
+| Suitcase march 0.75 | knee | Femur | 5,518 → 4,590 |
 
-Some views show more exposed bone. A landmark visible through a gap between two muscles is different from a point embedded inside a bone. A clean silhouette can also hide an internal fold. Pixel counts cannot certify geometric clearance.
+More bone is visible in some views, particularly at the hip in a Romanian deadlift. A gap between muscles can reveal a landmark. An internal fold can be hidden by another shell. Pixel counts alone cannot verify clearance.
 
 ## How to reproduce the checks
 
-Use the dependencies and environment in [the atlas build](atlas.md#source-and-rebuild). Ordinary builds use the committed binaries.
+Use the [atlas build environment](atlas.md#source-and-rebuild) with Node dependencies, Python 3.12, NumPy and libigl 2.6.3. The checks read the shipped binaries. No Blender rebuild is required.
 
 ```bash
 export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
-/tmp/kb-atlas/venv/bin/python -m doctest scripts/measure-contact.py
-/tmp/kb-atlas/venv/bin/python scripts/measure-contact.py > /tmp/contact.json
+source /tmp/kb-atlas/venv/bin/activate
+python -m doctest scripts/measure-contact.py
+python scripts/measure-contact.py > /tmp/contact.json
+python scripts/measure-contact.py --midpoints > /tmp/midpoints.json
+node scripts/measure-knee.mjs | python scripts/measure-knee.py > /tmp/knee.json
+node scripts/measure-attachments.mjs > /tmp/attachments.json
+node scripts/measure-continuity.mjs --json > /tmp/motion.json
+node scripts/measure-continuity.mjs --lift push --steps 480
 node scripts/measure-visibility.mjs --out /tmp/visibility
 npm test -- atlas shoulderWrap kneeTracking poseCorrectives motionLod athleteRig measure-visibility
 ```
 
-For the original measurements, use a clean checkout of `ec79742` with the same Node dependencies as the working directory and call these same measurement scripts by absolute path. The Vite study loader reads the rig and binary from the working directory. To inspect one exercise add `--lift squat` to either measurement command. The JSON includes the bind reference and per-pose counts, maxima, edge statistics and signed volume ratios. The [graphics review](deformation-literature.md) explains the differences between sampled penetration, edge crossings and continuous collision detection.
+For the original measurements, run the same revised scripts by absolute path from a clean checkout of `3b9928831c76a98684fc8380eeb1fab703182ac6` with the same dependencies. Give each output a separate path. The Vite loader reads the rig and atlas from the working directory. Use `--lift squat` for a focused contact, motion or visibility check. The [literature review](contact-evidence.md) explains why these samples cannot establish continuous collision avoidance or anatomical accuracy in an individual.

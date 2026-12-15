@@ -124,3 +124,94 @@ it("returns exactly to bind space and treats opposite quaternion signs as the sa
   primary.update(equivalent, true, 0);
   expect(position.array.every((value, i) => value === peak[i])).toBe(true);
 });
+
+it("retains local volume through the squat ascent on both legs", () => {
+  // Geometric regression bounds for the simplified shells, not a measure
+  // of muscle pressure. The largest prior collapse was between keyframes.
+  for (const t of [0.48, 0.565, 0.635, 0.713, 0.79]) {
+    primary.update(movementRig(atlas.bind, "squat", t), true, 0);
+    primary.group.updateMatrixWorld();
+    for (const side of ["Left", "Right"]) {
+      for (const muscle of [
+        "Tensor fasciae latae",
+        "Adductor brevis",
+        "Adductor magnus",
+        "Long head of biceps femoris",
+        "Rectus femoris muscle"
+      ]) {
+        const label = muscle + " · " + side;
+        const ratio = volume(label, false) / volume(label, true);
+        expect(Math.abs(1 - ratio), label + " at " + t).toBeLessThan(0.09);
+      }
+    }
+  }
+});
+
+it("uses fine steps for small changes and rejects invalid per-vertex scales", () => {
+  for (const field of atlas.fields) {
+    expect(field.adaptive).toBe(true);
+    expect(field.scales!.some((n) => n === 1)).toBe(true);
+    expect(field.scales!.some((n) => n > 1)).toBe(true);
+  }
+  const corrupt = stream.slice();
+  const size = new DataView(corrupt.buffer).getUint32(0, true);
+  const header = JSON.parse(new TextDecoder().decode(corrupt.subarray(4, 4 + size)));
+  const offset = 4 + size + header.correctives.offset + 4 * atlas.fields[0].count;
+  corrupt[offset] = 0;
+  expect(() => decodeAtlas(corrupt.buffer)).toThrow(/pose scale/);
+  corrupt[offset] = 9;
+  expect(() => decodeAtlas(corrupt.buffer)).toThrow(/pose scale/);
+});
+
+it("converges on the same triceps path as time steps shrink during the push press", () => {
+  // Peak second difference from measure-continuity.mjs. A discontinuity
+  // would remain even when the interval on either side was halved.
+  const part = surface.bounds.find((p) => atlas.names[p.id] === "Medial head of triceps brachii · Right")!;
+  const ids = Array.from({ length: part.vertices }, (_, j) => part.firstVertex + j).filter(
+    (i) => new Vector3().fromArray(atlas.rest!, i * 3).distanceTo(atlas.bind.elbowR) < 0.08
+  );
+  expect(ids.length).toBeGreaterThan(0);
+  function sample(time: number) {
+    const rig = movementRig(atlas.bind, "push", time);
+    primary.update(rig, true, 0);
+    primary.group.updateMatrixWorld();
+    const inverse = rig.shoulderR.rotation.clone().invert();
+    return ids.map((i) =>
+      mesh.getVertexPosition(i, new Vector3()).sub(rig.elbowR.position).applyQuaternion(inverse)
+    );
+  }
+  const middle = sample(0.4);
+  function deviation(steps: number) {
+    const a = sample(0.4 - 1 / steps);
+    const b = sample(0.4 + 1 / steps);
+    return Math.max(...a.map((point, i) => point.lerp(b[i], 0.5).distanceTo(middle[i])));
+  }
+  const coarse = deviation(120);
+  expect(coarse).toBeLessThan(0.0032);
+  expect(deviation(240)).toBeLessThan(0.35 * coarse + 0.00001);
+});
+
+it("keeps the upper hamstring attachment near its pelvic anchor between hinge poses", () => {
+  for (const side of ["Left", "Right"]) {
+    const { firstVertex, vertices } = surface.bounds.find(
+      (p) => atlas.names[p.id] === "Long head of biceps femoris · " + side
+    )!;
+    const points = Array.from({ length: vertices }, (_, j) => {
+      const i = firstVertex + j;
+      return { i, rest: new Vector3().fromArray(atlas.rest!, 3 * i) };
+    });
+    const top = Math.max(...points.map(({ rest }) => rest.y));
+    const patch = points.filter(({ rest }) => rest.y >= top - 0.005);
+    for (const time of [0.14, 0.38, 0.63, 0.89]) {
+      const rig = movementRig(atlas.bind, "rdl", time);
+      primary.update(rig, true, 0);
+      primary.group.updateMatrixWorld();
+      const inverse = rig.hips.rotation.clone().invert();
+      for (const { i, rest } of patch) {
+        const point = mesh.getVertexPosition(i, new Vector3());
+        point.sub(rig.hips.position).applyQuaternion(inverse).add(atlas.bind.hips);
+        expect(point.distanceTo(rest)).toBeLessThan(0.0001);
+      }
+    }
+  }
+});

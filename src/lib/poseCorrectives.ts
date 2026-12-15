@@ -6,13 +6,16 @@ export type PoseField = {
   child: keyof BindPose;
   targets: [number, number, number, number][];
   width: number;
+  onset?: number;
+  adaptive?: boolean;
+  relativeIndices?: boolean;
   inverse: number[][];
   step: number;
   count: number;
 };
 
 type Range = { firstVertex: number; vertices: number; start: number; count: number; id: number };
-type Field = PoseField & { indices: Uint32Array; deltas: Int8Array; parts: Range[] };
+type Field = PoseField & { indices: Uint32Array; deltas: Int8Array; scales?: Uint8Array; parts: Range[] };
 
 // Pose-dependent offsets are applied in bind space. Picking, dissection, the
 // comparison ghost, playback and Blender export all see the same geometry.
@@ -35,6 +38,7 @@ export function decodeFields(
       count <= 0 ||
       count > labels.count ||
       !(width > 0 && step > 0 && step <= 0.001) ||
+      (field.onset !== undefined && !(Number.isFinite(field.onset) && field.onset > 0)) ||
       n === 0 ||
       inverse.length !== n ||
       inverse.some((row) => row.length !== n || !row.every(Number.isFinite)) ||
@@ -48,25 +52,33 @@ export function decodeFields(
     const indices = new Uint32Array(count);
     const ids = new Set<number>();
     for (let i = 0; i < count; i++) {
-      const v = view.getUint32(4 * i, true);
+      const v = view.getUint32(4 * i, true) + (i && field.relativeIndices ? indices[i - 1] : 0);
       if (v >= labels.count || taken.has(v)) throw new Error("Invalid pose vertex");
       indices[i] = v;
       taken.add(v);
       ids.add(labels.getX(v));
     }
+    // One byte per vertex controls its range over every pose and axis.
+    // Apply it once after blending, without expanding every pose to floats.
+    const scales = field.adaptive ? bytes(count) : undefined;
+    if (scales?.some((v) => v === 0 || v > 8)) throw new Error("Invalid pose scale");
     const data = bytes(n * count * 3);
     const deltas = new Int8Array(data.buffer, data.byteOffset, data.length);
-    return { ...field, indices, deltas, parts: parts.filter((p) => ids.has(p.id)) };
+    return { ...field, indices, deltas, scales, parts: parts.filter((p) => ids.has(p.id)) };
   });
 }
 
 // A Gaussian radial basis on relative orientation. Squaring the dot product
-// makes q and -q identical. Subtract the kernel at identity, preserving the
-// exact rest shape. The inverse is regularised and precomputed by the baker.
+// makes q and -q identical. A narrow, smooth fade at zero separates the
+// exact bind pose from broader interpolation between muscle shapes.
+// Legacy fields instead subtract an identity kernel at the full width.
 function evaluator(field: Field) {
   const { parent, child, targets, inverse, width, indices, deltas, count, step } = field;
   const rotations = targets.map((q) => new Quaternion(...q));
-  const rest = rotations.map((q) => Math.exp((q.w * q.w - 1) / width));
+  const { onset } = field;
+  const rest = rotations.map((q) =>
+    onset ? -Math.expm1((q.w * q.w - 1) / onset) : Math.exp((q.w * q.w - 1) / width)
+  );
   const kernel = new Float64Array(targets.length);
   const weights = new Float64Array(targets.length);
   const previous = new Quaternion(0, 0, 0, 0),
@@ -83,10 +95,12 @@ function evaluator(field: Field) {
       relative.copy(rig[parent].rotation).invert().multiply(rig[child].rotation).normalize();
       if (Math.abs(previous.dot(relative)) >= 1 - 1e-13) return false;
       previous.copy(relative);
-      const origin = Math.exp((relative.w ** 2 - 1) / width);
+      const d = Math.min(0, relative.w ** 2 - 1);
+      const origin = onset ? -Math.expm1(d / onset) : Math.exp(d / width);
       for (let i = 0; i < kernel.length; i++) {
         const dot = relative.dot(rotations[i]);
-        kernel[i] = Math.exp((dot * dot - 1) / width) - origin * rest[i];
+        const basisValue = Math.exp((dot * dot - 1) / width);
+        kernel[i] = onset ? basisValue * origin * rest[i] : basisValue - origin * rest[i];
       }
       for (let i = 0; i < weights.length; i++) {
         let total = 0;
@@ -107,7 +121,7 @@ function evaluator(field: Field) {
         z += deltas[k + 2] * weights[j];
       }
       // Bound extrapolation for poses outside the lesson library.
-      const scale = Math.min(1, 0.05 / Math.sqrt(x * x + y * y + z * z));
+      const scale = Math.min(field.scales?.[i] ?? 1, 0.05 / Math.sqrt(x * x + y * y + z * z));
       position[v] = basis[local] + x * scale;
       position[v + 1] = basis[local + 1] + y * scale;
       position[v + 2] = basis[local + 2] + z * scale;

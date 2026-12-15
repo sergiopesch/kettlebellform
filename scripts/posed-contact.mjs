@@ -19,14 +19,23 @@ const parts = JSON.parse(readFileSync(0, "utf8")).map((name) => {
   }
   throw new Error("Missing contact probe " + name);
 });
-const [lift] = process.argv.slice(2);
+const [lift, mode] = process.argv.slice(2);
 const selected = lift ? lessons.filter(({ id }) => id === lift) : lessons;
 if (!selected.length) throw new Error("Unknown lift " + lift);
-const poses = selected.flatMap(({ id, frames }) => [
-  ...frames.map((t) => ({ id, t, sample: "illustrated" })),
-  // An additional time between illustrated frames, outside the fitted keys.
-  { id, t: 0.713, sample: "intermediate" }
-]);
+const poses = selected.flatMap(({ id, frames }) => {
+  // Include the interval which wraps from the last pose to the first.
+  if (mode === "--midpoints") {
+    return frames.map((start, i) => {
+      const end = frames[i + 1] ?? 1 + frames[0];
+      return { id, t: (0.5 * (start + end)) % 1, sample: "midpoint" };
+    });
+  }
+  return [
+    ...frames.map((t) => ({ id, t, sample: "illustrated" })),
+    // An additional time between illustrated frames, outside the fitted keys.
+    { id, t: 0.713, sample: "intermediate" }
+  ];
+});
 console.log(JSON.stringify({ poses, parts: parts.map(({ vertices, faces }) => ({ vertices, faces })) }));
 const positions = new Float64Array(3 * parts.reduce((n, p) => n + p.vertices, 0));
 const point = new Vector3();

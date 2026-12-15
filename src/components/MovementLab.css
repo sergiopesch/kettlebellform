@@ -1743,7 +1743,12 @@
   border-left: 1px solid var(--edge);
   color: white;
 }
-.pair-key button:not(.isolate-pair):before {
+.pair-key .joint-side {
+  color: white;
+  border-right: 1px solid var(--edge);
+  min-width: 30px;
+}
+.pair-key button:is(.pin-0, .pin-1):before {
   content: "";
   display: inline-block;
   width: 7px;

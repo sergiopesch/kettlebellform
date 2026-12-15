@@ -86,7 +86,7 @@ it("maintains deltoid coverage and volume from the rack through overhead elevati
   }
 });
 
-function embeddedVertices(target: string, sources: typeof deltoids, tolerance: number) {
+function embeddedVertices(target: string, sources: typeof deltoids, tolerance: number, minHeight = 0) {
   const id = atlas.names.indexOf(target);
   const bone = atlas.surfaces.find((s) => s.bounds.some((p) => p.id === id))!;
   const arm = body.group.children.find(
@@ -107,10 +107,14 @@ function embeddedVertices(target: string, sources: typeof deltoids, tolerance: n
   let embedded = 0;
   for (const { firstVertex, vertices } of sources) {
     for (let i = firstVertex; i < firstVertex + vertices; i++) {
+      if (position.getY(i) < minHeight) continue;
       mesh.getVertexPosition(i, ray.origin);
       if (!box.containsPoint(ray.origin)) continue;
       let crossings = 0;
       for (const { a, b, c } of triangles) {
+        // The ray has positive slope in all axes. Skip triangles entirely
+        // below its origin, particularly the distal humeral shaft.
+        if (ray.origin.y > Math.max(a.y, b.y, c.y)) continue;
         if (ray.intersectTriangle(a, b, c, false, hit)) crossings++;
       }
       if (crossings % 2 === 0) continue;
@@ -125,8 +129,9 @@ function embeddedVertices(target: string, sources: typeof deltoids, tolerance: n
 it("limits deltoid intrusion into the packed humerus at lockout", () => {
   pose("press", 0.5);
   const embedded = embeddedVertices("Humerus · Right", deltoids, 0.001);
-  // Direct skinning had 273 of the 2,111 deltoid vertices inside.
-  expect(embedded).toBeLessThan(50);
+  // Nine of 2,111 vertices already meet this criterion in bind space,
+  // concentrated at the distal insertion. Direct skinning reached 273.
+  expect(embedded).toBeLessThan(18);
 });
 
 it("keeps spanning muscle frames continuous through the half-turn at lockout", () => {
@@ -158,4 +163,48 @@ it("keeps the long and lateral triceps heads separated as the elbow moves inward
       embeddedVertices(atlas.names[heads[1].id], [heads[0]], 0.004);
     expect(hits).toBeLessThan(6);
   }
+});
+
+it("limits short-head biceps intrusion into the humerus as the arm moves inward", () => {
+  const samples = [
+    ["deadlift", 0.51],
+    ["swing", 0.19],
+    ["swing", 0.61],
+    ["curl", 0.5]
+  ] as const;
+  for (const side of ["Left", "Right"]) {
+    const shortHead = surface.bounds.find(
+      (p) => atlas.names[p.id] === "Short head of biceps brachii · " + side
+    )!;
+    for (const [lift, t] of samples) {
+      pose(lift, t);
+      // Only test the proximal portion routed over the humeral head.
+      expect(embeddedVertices("Humerus · " + side, [shortHead], 0.001, 1.28)).toBeLessThan(4);
+    }
+  }
+});
+
+it("limits rotator cuff penetration and edge stretch at lockout", () => {
+  pose("press", 0.51);
+  const cuff = surface.bounds.filter((p) =>
+    /^(Supraspinatus|Infraspinatus|Subscapularis|Teres minor) muscle · Right$/.test(atlas.names[p.id])
+  );
+  expect(cuff).toHaveLength(4);
+  expect(embeddedVertices("Humerus · Right", cuff, 0.004)).toBe(0);
+  let peak = 0;
+  const a = new Vector3(),
+    b = new Vector3();
+  for (const { start, count } of cuff) {
+    for (let i = start; i < start + count; i += 3) {
+      for (let j = 0; j < 3; j++) {
+        const u = indices.getX(i + j),
+          v = indices.getX(i + ((j + 1) % 3));
+        const length = a.fromBufferAttribute(position, u).distanceTo(b.fromBufferAttribute(position, v));
+        if (length < 0.001) continue;
+        peak = Math.max(peak, mesh.getVertexPosition(u, a).distanceTo(mesh.getVertexPosition(v, b)) / length);
+      }
+    }
+  }
+  // The largest edge-length ratio on this simplified mesh was 4.63.
+  expect(peak).toBeLessThan(3.6);
 });

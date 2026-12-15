@@ -18,10 +18,14 @@ export function paintBend(
   const value = el.querySelector("b")!;
   if (el.dataset.joint !== joint) {
     el.dataset.joint = joint;
-    el.querySelector("span")!.textContent = joint + " bend";
+    const label = joint === "Arm" ? "Arm lift" : joint + " bend";
+    el.querySelector("span")!.textContent = label;
+    el.title = joint === "Arm" ? "Upper arm elevation relative to the torso" : label + " from straight";
   }
   const degrees = angle + "°";
   if (value.textContent !== degrees) value.textContent = degrees;
+  const description = el.title + ", " + degrees;
+  if (el.getAttribute("aria-description") !== description) el.setAttribute("aria-description", description);
   const chart = el.querySelector("svg")!;
   const max = Math.max(15, ...series);
   const y = (v: number) => 39 - (32 * v) / max;

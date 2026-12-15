@@ -6,7 +6,7 @@ import { renderPosePng } from "./poseExport";
 import athleteUrl from "../assets/athlete.glb?url";
 import type { AnatomyLayerState } from "../types";
 import type { MotionSample, Rep } from "./repReview";
-import { movementRig, jointSample } from "./movementRig";
+import { movementRig, jointSample, type JointFocus } from "./movementRig";
 import { stepAt, type Movement } from "./movements";
 import type { Dissection } from "./studyFocus";
 import { facing, solveRig, type BindPose, type Rig } from "./athleteRig";
@@ -348,13 +348,13 @@ function studio(scene: T.Scene) {
   return key;
 }
 
-function sampleLesson(bind: BindPose, movement: Movement) {
+function sampleLesson(bind: BindPose, movement: Movement, focus?: JointFocus) {
   const angles: number[] = [];
   const path: T.Vector3[] = [];
   for (let i = 0; i <= 100; i++) {
     const progress = i / 100;
     const rig = movementRig(bind, movement.id, progress);
-    angles.push(jointSample(movement, rig, progress).angle);
+    angles.push(jointSample(movement, rig, progress, focus).angle);
     path.push(movement.id === "march" ? rig.kneeR.position : rig.handle.position);
   }
   return { angles, path };
@@ -394,17 +394,18 @@ export function createStage(canvas: HTMLCanvasElement, model: Model, live: boole
   let current: SceneFrame | null = null;
   let mode: SceneFrame["mode"];
   let rep: Rep | undefined;
-  const lessons = new Map<BindPose, Map<Movement, ReturnType<typeof sampleLesson>>>();
-  function lessonSeries(bind: BindPose, movement: Movement) {
+  const lessons = new Map<BindPose, Map<string, ReturnType<typeof sampleLesson>>>();
+  function lessonSeries(bind: BindPose, movement: Movement, focus?: JointFocus) {
     let entries = lessons.get(bind);
     if (!entries) {
       entries = new Map();
       lessons.set(bind, entries);
     }
-    let entry = entries.get(movement);
+    const id = focus ? [movement.id, focus.region, focus.side].join("/") : movement.id;
+    let entry = entries.get(id);
     if (!entry) {
-      entry = sampleLesson(bind, movement);
-      entries.set(movement, entry);
+      entry = sampleLesson(bind, movement, focus);
+      entries.set(id, entry);
     }
     return entry;
   }
@@ -544,14 +545,15 @@ export function createStage(canvas: HTMLCanvasElement, model: Model, live: boole
     body.anatomy?.reveal(renderer.localClippingEnabled ? section : null);
     body.update(rig, frame.layers, !!frame.example, frame.region, mode);
     body.anatomy?.select(frame.selection, frame.study);
-    if (body.bell && (frame.selection?.isolated || frame.study?.pairOnly)) body.bell.visible = false;
+    if (body.bell && (frame.selection?.isolated || frame.study?.pairOnly || frame.study?.local))
+      body.bell.visible = false;
     ghost.group.visible = !!frame.compare;
     if (frame.compare) ghost.update(solveRig(bind, frame.compare.pose), frame.layers, false, undefined, mode);
     ghost.anatomy?.select(frame.selection);
-    trace.visible = frame.layers.trail;
+    trace.visible = frame.layers.trail && !frame.study?.local;
     let points: T.Vector3[] | undefined;
     if (frame.movement) {
-      if (frame.layers.trail && (movementPath !== frame.movement || pathMode !== mode)) {
+      if (trace.visible && (movementPath !== frame.movement || pathMode !== mode)) {
         movementPath = frame.movement;
         pathMode = mode;
         points = lessonSeries(bind, frame.movement).path;
@@ -665,11 +667,13 @@ export function createStage(canvas: HTMLCanvasElement, model: Model, live: boole
     clearSelection,
     zoomFor: (name: string) => body.anatomy?.zoomFor(name) ?? 2.45,
     jointSeries() {
-      return current?.movement ? lessonSeries(currentBind(), current.movement).angles : undefined;
+      return current?.movement
+        ? lessonSeries(currentBind(), current.movement, current.study?.joint).angles
+        : undefined;
     },
     jointGuide() {
       if (!demoRig || !current?.movement) return;
-      const sample = jointSample(current.movement, demoRig, current.progress);
+      const sample = jointSample(current.movement, demoRig, current.progress, current.study?.joint);
       retarget();
       camera.updateMatrixWorld();
       const points = sample.points.map((point) => {

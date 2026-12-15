@@ -278,27 +278,50 @@ export function movementRig(b: BindPose, id: MovementId, t: number): Rig {
   }
 }
 
-export function jointSample(movement: Movement, rig: Rig, progress: number) {
+export type JointFocus = { region: "shoulder" | "elbow" | "hip" | "knee"; side: Side };
+
+export function jointSample(movement: Movement, rig: Rig, progress: number, focus?: JointFocus) {
   const id = movement.id;
-  const arm = ["row", "press", "push", "curl"].includes(id);
-  const squat = id === "squat" || id === "split";
-  const side = id === "march" && progress < 0.5 ? "L" : "R";
-  const joints: (keyof BindPose)[] = arm
-    ? ["shoulderR", "elbowR", "wristR"]
-    : squat
-      ? ["hipR", "kneeR", "ankleR"]
-      : [`shoulder${side}`, `hip${side}`, `knee${side}`];
-  const [a, b, c] = joints.map((name) => rig[name].position);
+  const side = focus?.side ?? (id === "march" && progress < 0.5 ? "L" : "R");
+  const region =
+    focus?.region ??
+    (["row", "press", "push", "curl"].includes(id)
+      ? "elbow"
+      : id === "squat" || id === "split"
+        ? "knee"
+        : "hip");
+  const shoulder = rig[`shoulder${side}`].position;
+  const elbow = rig[`elbow${side}`].position;
+  if (region === "shoulder") {
+    // Upper arm elevation relative to the torso, across the shoulder complex.
+    // Draw a parallel to the torso at the shoulder so trunk lean and shoulder
+    // width don't create apparent elevation when the arm is at the side.
+    const down = new Vector3(0, -0.25, 0).applyQuaternion(rig.torso.rotation);
+    const angle = down.angleTo(delta(elbow, shoulder));
+    return {
+      points: [down.add(shoulder), shoulder, elbow],
+      angle: Math.round(MathUtils.radToDeg(angle)),
+      joint: "Arm"
+    };
+  }
+  const hip = rig[`hip${side}`].position;
+  const knee = rig[`knee${side}`].position;
+  const [a, b, c] =
+    region === "elbow"
+      ? [shoulder, elbow, rig[`wrist${side}`].position]
+      : region === "knee"
+        ? [hip, knee, rig[`ankle${side}`].position]
+        : [shoulder, hip, knee];
   // Lateral stance width and shoulder breadth can add 20–30° even
   // standing tall. For legs, measure the sagittal projection of the
   // trunk/thigh/shin. The arm can press outside that plane, so use 3D.
   const proximal = a.clone().sub(b),
     distal = b.clone().sub(c);
-  if (!arm) proximal.x = distal.x = 0;
+  if (region !== "elbow") proximal.x = distal.x = 0;
   const angle = proximal.angleTo(distal);
   return {
     points: [a, b, c],
     angle: Math.round(MathUtils.radToDeg(angle)),
-    joint: arm ? "Elbow" : squat ? "Knee" : "Hip"
+    joint: region === "elbow" ? "Elbow" : region === "knee" ? "Knee" : "Hip"
   };
 }

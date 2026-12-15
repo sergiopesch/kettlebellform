@@ -46,6 +46,50 @@ describe("packed musculoskeletal atlas", () => {
     expect(() => decodeAtlas(extra.buffer)).toThrow(/unexpected atlas data/i);
   });
 
+  it("decodes both word layouts to byte-identical surfaces and pose fields", () => {
+    const end = 4 + new DataView(data.buffer).getUint32(0, true);
+    const header = JSON.parse(new TextDecoder().decode(data.subarray(4, end)));
+    const split = header.wordLayout === "split";
+    const body = data.slice(end);
+    let offset = 0;
+    function transpose(count: number) {
+      const stream = body.slice(offset, offset + count * 2);
+      for (let i = 0; i < count; i++) {
+        body[offset + (split ? 2 * i : i)] = stream[split ? i : 2 * i];
+        body[offset + (split ? 2 * i + 1 : count + i)] = stream[split ? count + i : 2 * i + 1];
+      }
+      offset += count * 2;
+    }
+    for (const { vertices, triangles } of header.surfaces) {
+      transpose(3 * vertices);
+      transpose(2 * vertices);
+      offset += 6 * vertices;
+      transpose(3 * triangles);
+    }
+    header.wordLayout = split ? undefined : "split";
+    const manifest = new TextEncoder().encode(JSON.stringify(header));
+    const copy = new Uint8Array(4 + manifest.length + body.length);
+    new DataView(copy.buffer).setUint32(0, manifest.length, true);
+    copy.set(manifest, 4);
+    copy.set(body, 4 + manifest.length);
+    const other = decodeAtlas(copy.buffer);
+    const bytes = (a: ArrayBufferView) => new Uint8Array(a.buffer, a.byteOffset, a.byteLength);
+    function same(a: ArrayBufferView, b: ArrayBufferView) {
+      expect(Buffer.compare(bytes(a), bytes(b))).toBe(0);
+    }
+    for (const [i, { geometry }] of atlas.surfaces.entries()) {
+      const twin = other.surfaces[i].geometry;
+      same(geometry.index!.array, twin.index!.array);
+      for (const [name, attribute] of Object.entries(geometry.attributes))
+        same(attribute.array, twin.getAttribute(name).array);
+    }
+    for (const [i, field] of atlas.fields.entries()) {
+      same(field.indices, other.fields[i].indices);
+      same(field.deltas, other.fields[i].deltas);
+      if (field.scales) same(field.scales, other.fields[i].scales!);
+    }
+  });
+
   it("isolates only the selected structure, follows it during playback and preserves the other rep", () => {
     const primary = createAtlas(atlas, false);
     const ghost = createAtlas(atlas, true);

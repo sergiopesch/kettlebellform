@@ -1,10 +1,11 @@
+import { hipTracking, type HipControl } from "./hipTracking";
 import { kneeTracking, type KneeControl } from "./kneeTracking";
 import { MathUtils, Quaternion, Vector3, type Bone } from "three";
 import { shoulderWrap, type ShoulderControl } from "./shoulderWrap";
 import type { BindPose, Rig } from "./athleteRig";
 
 type Side = "L" | "R";
-type Joint = KneeControl | ShoulderControl | keyof BindPose | `${"scapula" | "clavicle" | "hamstrings"}${Side}`;
+type Joint = HipControl | KneeControl | ShoulderControl | keyof BindPose | `${"scapula" | "clavicle"}${Side}`;
 const down = new Vector3(0, -1, 0);
 const ramp = MathUtils.smoothstep;
 
@@ -32,12 +33,11 @@ export function atlasJoints(bind: BindPose, primary: (keyof BindPose)[]) {
       pivots.push(center);
       return joints.push(joint) - 1;
     };
-    const origin = new Vector3(sign * 0.054, 0.795, -0.047);
-    const hamstrings = pivot(`hamstrings${side}`, origin);
     const pelvis = primary.indexOf("hips");
     const scapula = pivot(`scapula${side}`, shoulder);
     const clavicle = pivot(`clavicle${side}`, medial);
     const femur = primary.indexOf(`hip${side}`);
+    const hip = hipTracking(side, bind, femur, pelvis, pivot);
     const tracking = kneeTracking(side, bind, femur, primary.indexOf(`knee${side}`), pivot);
     const { patella } = tracking;
     const torso = primary.indexOf("torso");
@@ -53,19 +53,8 @@ export function atlasJoints(bind: BindPose, primary: (keyof BindPose)[]) {
     );
 
     function update(rig: Rig, bones: Bone[]) {
-      const thigh = rig[`hip${side}`].rotation;
       tracking.update(rig, bones);
-
-      // The long hamstrings span the pelvis and leg. Carry their common
-      // proximal anchor with the ischial tuberosity but align the belly
-      // with the femur to avoid folding it through the thigh during a hinge.
-      const posterior = bones[hamstrings];
-      posterior.position
-        .copy(origin)
-        .sub(bind.hips)
-        .applyQuaternion(rig.hips.rotation)
-        .add(rig.hips.position);
-      posterior.quaternion.copy(thigh);
+      hip.update(rig, bones);
 
       const upper = rig[`shoulder${side}`];
       const trunk = rig.torso.rotation;
@@ -117,6 +106,7 @@ export function atlasJoints(bind: BindPose, primary: (keyof BindPose)[]) {
         weights[k] = 255 - weights[k + 1];
       }
       tracking.attach(name, start, end, position, blend);
+      hip.attach(name, start, end, position, blend);
       wrap.attach(name, start, end, position, ids, weights);
       const bone = name.startsWith("Patella.")
         ? patella
@@ -127,14 +117,6 @@ export function atlasJoints(bind: BindPose, primary: (keyof BindPose)[]) {
             : undefined;
       if (bone !== undefined) {
         for (let i = start; i < end; i++) blend(i, bone);
-      } else if (/^(Long head of biceps femoris|Semimembranosus|Semitendinosus)/.test(name)) {
-        // Spread the excursion over the belly. Preserve the adjusted knee
-        // weights distally and let the final attachment rotate with pelvis.
-        for (let i = start; i < end; i++) {
-          const y = position[3 * i + 1];
-          if (y >= 0.766) blend(i, hamstrings, pelvis, ramp(y, 0.766, 0.805));
-          else if (y >= 0.498) blend(i, femur, hamstrings, ramp(y, 0.498, 0.766));
-        }
       } else if (name.includes("patellar retinaculum")) {
         for (let i = start; i < end; i++) blend(i, femur, patella, ramp(position[3 * i + 2], -0.038, 0.005));
       } else if (

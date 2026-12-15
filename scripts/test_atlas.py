@@ -1,9 +1,9 @@
 """Check the packed atlas in metres with NumPy, without starting Blender."""
 import gzip
 import json
-from pathlib import Path
 import struct
 import unittest
+from pathlib import Path
 
 import numpy as np
 
@@ -15,7 +15,10 @@ def read_skeleton(path):
     surface = header["surfaces"][0]
     assert surface["kind"] == "bones"
     n = surface["vertices"]
-    positions = np.frombuffer(data, "<i2", n*3, offset).reshape(n, 3) / 16000
+    xyz = np.frombuffer(data, "u1", n*6, offset)
+    if header.get("wordLayout") == "split":
+        xyz = xyz.reshape(2, -1).T.copy()
+    positions = xyz.view("<i2").reshape(n, 3) / 16000
     # Six bytes of positions and four bytes of texture coordinates per vertex.
     weights = np.frombuffer(data, "u1", n*3, offset + n*10).reshape(n, 3)
     tissue = np.frombuffer(data, "u1", n*2, offset + n*13).reshape(n, 2)

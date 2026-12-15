@@ -16,7 +16,7 @@ The full app needs model and runtime assets. The browser or operating system con
 
 ## Movement lab
 
-Choose an exercise and open **Sequence** to compare all four phases. Tap one to study the pose, loop it or trace joint bend on the graph. Use **Dissect** to follow two landmarks per phase or choose from 12 anatomical groups. The magnifier tracks the pair. **Isolate pair** hides the surrounding anatomy. Use **Find structure** to explore 775 named meshes by region, layer and side. Drag the divider in **Peel** to reveal the skeleton or use **Explode** to separate the muscle surfaces.
+Choose an exercise and open **Sequence** to compare all four phases. Tap one to study the pose, loop it or trace joint bend on the graph. Use **Dissect** to follow two landmarks per phase, choose one of 12 muscle groups or try eight [joint close-ups](docs/joint-study.md). Switch between **R** and **L** to track the same joint on the opposite side. The magnifier tracks the pair. **Isolate pair** hides the surrounding anatomy. Use **Find structure** to explore 775 named meshes by region, layer and side. Drag the divider in **Peel** to reveal the skeleton or use **Explode** to separate the muscle surfaces.
 
 **Record form** captures up to 20 seconds without audio. Choose a detected rep and tap its cue for a slow-motion review with a joint overlay. Loop the rep or step through tracked samples with the arrow keys. **Compare** keeps your frame in place while you browse the illustrated poses, even without tracking. Save the clip locally or close to discard it. See the [lessons, camera checks and rendering workflow](docs/movement-lab.md).
 

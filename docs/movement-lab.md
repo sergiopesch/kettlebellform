@@ -10,11 +10,22 @@ On the hosted app, **Copy exercise link** saves the pose, layer, camera view, se
 2. Select **Quadriceps** from the menu. The other quadriceps muscles provide context for the highlighted vastus lateralis and rectus femoris. Select a label, toggle the bone icon and compare the opposite side. Close the card to return to the same view.
 3. Try **Strict press** with **Rotator cuff**. Orbit from back to front to see the infraspinatus and subscapularis on opposite faces of the shoulder blade. Select **Phase anatomy** to resume the comparison for each phase.
 
-Each of the 12 groups keeps its highlighted pair through the lift. The lime and blue colours link names to surfaces. They convey no information about muscle activation or force. Left and right refer to the model. **Find structure** also supports everyday names and filters by body region, layer and side. Some parts span multiple regions.
+The eight **Joint close-ups** keep a small region in view as the model moves. The **R** or **L** button shows the current side. Tap it to switch sides and mirror the view. Use **Isolate pair** to remove the surrounding structures, then tap either label for the individual structure. The link button saves side, framing, pose and isolation.
+
+| Try this movement | Choose in Dissect | Watch |
+| --- | --- | --- |
+| Goblet squat | Inner thigh, Front of hip | The long hamstring and inner thigh pass one another. Rectus femoris lies in front of the thigh bone. |
+| Split squat | Kneecap, Knee menisci | Compare the two legs at depth. The menisci view removes the femur to expose the cartilage pads. |
+| Strict press | Shoulder cap, Biceps origins | Follow the middle deltoid and the two different origins on the shoulder blade. |
+| Two-hand curl | Elbow flexors, Back of elbow | Follow brachialis and brachioradialis toward different forearm bones, then rotate behind the elbow. |
+
+All eight close-ups and the 12 muscle groups keep their highlighted pair through the lift. The lime and blue colours link names to surfaces. They convey no information about muscle activation or force. Left and right refer to the model. **Find structure** also supports everyday names and filters by body region, layer and side. Some parts span multiple regions.
 
 ### Reading the graph
 
 The curve follows the example through one complete movement. Tap it or **Movement path** to trace the handle and see the joint on the model. Hip and knee bend use a side projection of the shoulder–hip–knee or hip–knee–ankle segments. This keeps stance width and shoulder breadth from adding apparent bend to an upright posture. Elbow bend uses the 3D shoulder–elbow–wrist angle because the arm can move out of the side plane. Straight is zero. The suitcase march traces the right knee and reports the lifting side's hip bend. Orbiting changes the view while the angle stays constant. These values describe the animated example and are independent of the camera checks.
+
+For a joint close-up the graph follows the selected region and side. Tap the graph to keep the close-up and see the angle guide without the handle path. **Arm lift** is the 3D angle between the upper arm and a downward line parallel to the torso at the shoulder. It measures the overall elevation of the upper arm relative to the trunk. It cannot separate scapular motion from rotation at the glenohumeral joint. The other angles use the main joint centres, independent of the small surface glides in the atlas.
 
 Switch between **Body**, **Muscles**, **Bones**, **Dissect**, **Peel** and **Explode** without changing the time. Drag the divider in Peel to expose the skeleton beneath the muscles. Use arrow keys for finer adjustments. The divider follows the camera as you orbit. **Spread** displaces intact muscles away from nearby skeletal segments in the rest pose. The moving rig then deforms them. Return to Muscles to see the approximate attachments in context. Labels on Muscles and Bones lead to a representative structure. Tap a mesh or search in **Find structure** to inspect one. Switch sides on paired structures, choose **Isolate** for a close-up or **In context** to see its neighbours. Each note links to anatomy background. See [atlas construction and license](atlas.md) and [anatomical references](science.md). Fibre shading follows estimated mesh axes. The simplified rig can have surface intersections around deep bends, fingers and the bell.
 

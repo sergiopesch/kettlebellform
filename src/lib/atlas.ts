@@ -21,6 +21,7 @@ type Surface = {
 type Header = {
   bind: Record<keyof BindPose, [number, number, number]>;
   surfaces: Surface[];
+  wordLayout?: "split";
   correctives?: { offset: number; groups: PoseField[] };
 };
 
@@ -84,17 +85,21 @@ export function decodeAtlas(buffer: ArrayBuffer) {
     offset += length;
     return stream;
   }
-  // The manifest can leave these streams unaligned. DataView reads the
-  // little-endian source in place without a second copy or boxed values.
-  function words(count: number) {
-    const view = new DataView(buffer, offset, count * 2);
-    offset += view.byteLength;
-    return view;
+  // pack-atlas.py puts the low bytes first, then the high bytes. The
+  // original atlas interleaves them. Read both in place, even if unaligned.
+  if (header.wordLayout !== undefined && header.wordLayout !== "split")
+    throw new Error("Unsupported atlas word layout");
+  const stride = header.wordLayout === "split" ? 1 : 2;
+  function words(count: number, signed = false) {
+    const low = bytes(count * 2);
+    const high = signed ? new Int8Array(buffer, low.byteOffset, low.length) : low;
+    const gap = stride === 1 ? count : 1;
+    return (i: number) => low[i * stride] | (high[i * stride + gap] << 8);
   }
   function shorts(count: number, scale: number) {
-    const stream = words(count);
+    const read = words(count, true);
     const values = new Float32Array(count);
-    for (let i = 0; i < count; i++) values[i] = stream.getInt16(i * 2, true) / scale;
+    for (let i = 0; i < count; i++) values[i] = read(i) / scale;
     return values;
   }
   const joints = Object.keys(header.bind) as (keyof BindPose)[];
@@ -181,7 +186,7 @@ export function decodeAtlas(buffer: ArrayBuffer) {
       structures.fill(names.length, start, start + count);
       names.push(label);
       const end = index + 3 * faces;
-      for (; index < end; index++) indices[index] = local.getUint16(index * 2, true) + start;
+      for (; index < end; index++) indices[index] = local(index) + start;
       start += count;
     }
     if (start !== n || index !== indices.length) throw new Error("Incomplete anatomy data");
@@ -321,7 +326,7 @@ export function createAtlas(atlas: Atlas, ghost: boolean) {
     const names = next?.pairOnly ? next.structures.map((s) => s.name) : next?.visible;
     const ids = new Set(names?.map((name) => atlas.names.indexOf(name)));
     for (const surface of surfaces) {
-      if (next && (surface.kind === "muscles" || next.pairOnly)) {
+      if (next && (surface.kind === "muscles" || next.pairOnly || next.local)) {
         let window = windows.get(surface);
         if (!window) {
           window = tissueWindow(surface.source, surface.all, atlas.names);
@@ -607,6 +612,21 @@ export function createAtlas(atlas: Atlas, ghost: boolean) {
   }
   function anchor() {
     if (study) {
+      if (study.joint) {
+        const side = study.joint.side;
+        const index = atlas.joints.indexOf(`${study.joint.region}${side}` as const);
+        const center = bones[index].position.clone();
+        // Keep long structures in view, even when the hip is above both
+        // muscle origins. Follow the proximal segment in every pose.
+        if (study.joint.region === "hip") {
+          const knee = bones[atlas.joints.indexOf(`knee${side}` as const)];
+          center.lerp(knee.position, study.pairOnly ? 0.4 : 0.25);
+        } else if (study.joint.region === "shoulder") {
+          const elbow = bones[atlas.joints.indexOf(`elbow${side}` as const)];
+          center.lerp(elbow.position, 0.17);
+        }
+        return center;
+      }
       group.updateMatrixWorld();
       const [a, b] = study.structures.map((part) => landmark(part.name));
       return a && b ? a.lerp(b, 0.5) : (a ?? b);
