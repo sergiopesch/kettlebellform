@@ -1,8 +1,10 @@
-import { MathUtils, Vector3, type Bone } from "three";
+import { kneeTracking, type KneeControl } from "./kneeTracking";
+import { MathUtils, Quaternion, Vector3, type Bone } from "three";
+import { shoulderWrap, type ShoulderControl } from "./shoulderWrap";
 import type { BindPose, Rig } from "./athleteRig";
 
 type Side = "L" | "R";
-type Joint = keyof BindPose | `${"scapula" | "clavicle" | "patella" | "hamstrings"}${Side}`;
+type Joint = KneeControl | ShoulderControl | keyof BindPose | `${"scapula" | "clavicle" | "hamstrings"}${Side}`;
 const down = new Vector3(0, -1, 0);
 const ramp = MathUtils.smoothstep;
 
@@ -16,12 +18,16 @@ export function atlasJoints(bind: BindPose, primary: (keyof BindPose)[]) {
   function articulation(side: Side) {
     const sign = side === "L" ? 1 : -1;
     const shoulder = bind[`shoulder${side}`];
-    const knee = bind[`knee${side}`];
     const medial = new Vector3(sign * 0.016, 1.391, 0.036);
-    const lateral = new Vector3(sign * 0.152, 1.407, -0.036);
+    const lateral = new Vector3(sign * 0.14962, 1.40638, -0.04144);
     const clavicleAxis = lateral.clone().sub(medial).normalize();
-    const scapulaAxis = new Vector3(-0.67, 0, sign * 0.742).normalize();
-    const kneecap = knee.clone().add(new Vector3(0.004 * sign, -0.009, 0.043));
+    // One rotation vector in atlas axes, in degrees. Fitted around the
+    // fixed shoulder centre to keep the scapula clear of the ribs while
+    // the AC joint stays together. Clinical Euler angles use other axes.
+    const scapulaAxis = new Vector3(-27, -sign * 15.5, sign * 28);
+    const scapulaArc = MathUtils.degToRad(scapulaAxis.length());
+    scapulaAxis.normalize();
+    const twist = new Quaternion();
     const pivot = (joint: Joint, center: Vector3) => {
       pivots.push(center);
       return joints.push(joint) - 1;
@@ -29,26 +35,26 @@ export function atlasJoints(bind: BindPose, primary: (keyof BindPose)[]) {
     const origin = new Vector3(sign * 0.054, 0.795, -0.047);
     const hamstrings = pivot(`hamstrings${side}`, origin);
     const pelvis = primary.indexOf("hips");
-    const patella = pivot(`patella${side}`, kneecap);
     const scapula = pivot(`scapula${side}`, shoulder);
     const clavicle = pivot(`clavicle${side}`, medial);
     const femur = primary.indexOf(`hip${side}`);
-    const shin = primary.indexOf(`knee${side}`);
+    const tracking = kneeTracking(side, bind, femur, primary.indexOf(`knee${side}`), pivot);
+    const { patella } = tracking;
     const torso = primary.indexOf("torso");
     const neck = primary.indexOf("head");
+    const wrap = shoulderWrap(
+      side,
+      shoulder,
+      primary.indexOf(`shoulder${side}`),
+      torso,
+      scapula,
+      clavicle,
+      pivot
+    );
 
     function update(rig: Rig, bones: Bone[]) {
       const thigh = rig[`hip${side}`].rotation;
-      const lower = rig[`knee${side}`];
-      // A matrix blend flattens the kneecap into the joint in a deep
-      // squat. Instead, move it as one rigid body around the condyles.
-      // Shorten the radius slightly over the distal articular surface.
-      const cap = bones[patella];
-      const bend = thigh.angleTo(lower.rotation);
-      cap.quaternion.slerpQuaternions(thigh, lower.rotation, 0.54);
-      cap.position.copy(kneecap).sub(knee);
-      cap.position.z -= 0.008 * ramp(bend, 0, Math.PI / 2);
-      cap.position.applyQuaternion(cap.quaternion).add(lower.position);
+      tracking.update(rig, bones);
 
       // The long hamstrings span the pelvis and leg. Carry their common
       // proximal anchor with the ischial tuberosity but align the belly
@@ -67,11 +73,17 @@ export function atlasJoints(bind: BindPose, primary: (keyof BindPose)[]) {
       arm.applyQuaternion(trunk.clone().invert());
       // A backward pull, such as the end of a row, is not elevation.
       arm.z = Math.max(0, arm.z);
-      const elevation = arm.angleTo(down);
+      const elevation = MathUtils.radToDeg(arm.angleTo(down));
       // Approximate upward rotation after the initial setting phase.
       // Keep the glenoid concentric with the fixed shoulder centre. This
       // constrained example does not model independent shoulder elevation.
-      const angle = MathUtils.clamp((elevation - 0.38) * 0.22, 0, 0.62);
+      // Roll off the angular velocity between 119° and 167°. The shape
+      // of the end-range transition is specific to this fixed shoulder rig.
+      // Integrating 101° of full velocity plus a 48° linear taper gives
+      // 101 + 48 / 2 = 125 effective degrees at the end of the range.
+      const lift = MathUtils.clamp(elevation - 18, 0, 149);
+      const excursion = (lift - Math.max(0, lift - 101) ** 2 / 96) / 125;
+      const angle = scapulaArc * excursion;
       const blade = bones[scapula];
       blade.position.copy(upper.position);
       blade.quaternion.setFromAxisAngle(scapulaAxis, angle).premultiply(trunk);
@@ -81,7 +93,10 @@ export function atlasJoints(bind: BindPose, primary: (keyof BindPose)[]) {
       collar.position.copy(medial).sub(bind.torso).applyQuaternion(trunk).add(rig.torso.position);
       const end = lateral.clone().sub(shoulder).applyQuaternion(blade.quaternion).add(upper.position);
       const axis = clavicleAxis.clone().applyQuaternion(trunk);
-      collar.quaternion.setFromUnitVectors(axis, end.sub(collar.position).normalize()).multiply(trunk);
+      const direction = end.sub(collar.position).normalize();
+      twist.setFromAxisAngle(direction, -sign * MathUtils.degToRad(28) * excursion);
+      collar.quaternion.setFromUnitVectors(axis, direction).multiply(trunk).premultiply(twist);
+      wrap.update(bones, pivots, elevation, arm.x);
     }
 
     // Preserve the two-influence layout shared by the full mesh, reduced
@@ -101,6 +116,8 @@ export function atlasJoints(bind: BindPose, primary: (keyof BindPose)[]) {
         weights[k + 1] = Math.round(255 * t);
         weights[k] = 255 - weights[k + 1];
       }
+      tracking.attach(name, start, end, position, blend);
+      wrap.attach(name, start, end, position, ids, weights);
       const bone = name.startsWith("Patella.")
         ? patella
         : name.startsWith("Clavicle.")
@@ -110,16 +127,8 @@ export function atlasJoints(bind: BindPose, primary: (keyof BindPose)[]) {
             : undefined;
       if (bone !== undefined) {
         for (let i = start; i < end; i++) blend(i, bone);
-      } else if (/^(Vastus |Rectus femoris)/.test(name)) {
-        // Follow the patella over the joint. Keep the distal tendon at the
-        // tibial tuberosity and the proximal quadriceps weights unchanged.
-        for (let i = start; i < end; i++) {
-          const y = position[3 * i + 1];
-          if (y < 0.437) blend(i, shin, patella, ramp(y, 0.38, 0.42));
-          else if (y < 0.523) blend(i, patella, femur, ramp(y, 0.455, 0.523));
-        }
       } else if (/^(Long head of biceps femoris|Semimembranosus|Semitendinosus)/.test(name)) {
-        // Spread the excursion over the belly. Preserve the original knee
+        // Spread the excursion over the belly. Preserve the adjusted knee
         // weights distally and let the final attachment rotate with pelvis.
         for (let i = start; i < end; i++) {
           const y = position[3 * i + 1];
@@ -128,16 +137,6 @@ export function atlasJoints(bind: BindPose, primary: (keyof BindPose)[]) {
         }
       } else if (name.includes("patellar retinaculum")) {
         for (let i = start; i < end; i++) blend(i, femur, patella, ramp(position[3 * i + 2], -0.038, 0.005));
-      } else if (
-        /spinatus|Subscapularis|Teres (minor|major)|deltoid|Coracobrachialis|head of biceps brachii|Long head of triceps brachii/.test(
-          name
-        )
-      ) {
-        const origin = name.startsWith("Clavicular") ? clavicle : scapula;
-        for (let k = start * 4; k < end * 4; k += 4) {
-          if (ids[k] === torso) ids[k] = origin;
-          if (ids[k + 1] === torso) ids[k + 1] = origin;
-        }
       } else if (
         /^(Serratus anterior|Rhomboid|Pectoralis minor|Levator scapulae)|part of trapezius/.test(name)
       ) {

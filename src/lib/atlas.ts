@@ -1,3 +1,4 @@
+import { decodeFields, poseCorrectives, type PoseField } from "./poseCorrectives";
 import * as T from "three";
 import { specimenZoom, tissueWindow } from "./dissection";
 import type { Dissection } from "./studyFocus";
@@ -17,7 +18,11 @@ type Surface = {
   vertices: number;
   triangles: number;
 };
-type Header = { bind: Record<keyof BindPose, [number, number, number]>; surfaces: Surface[] };
+type Header = {
+  bind: Record<keyof BindPose, [number, number, number]>;
+  surfaces: Surface[];
+  correctives?: { offset: number; groups: PoseField[] };
+};
 
 function displayName(name: string) {
   const side = name.endsWith(".l") ? "Left" : name.endsWith(".r") ? "Right" : "";
@@ -28,9 +33,18 @@ function displayName(name: string) {
 // Area-weighted normals for the indexed atlas. Accumulate straight into
 // the packed Float32 buffer to avoid millions of generic attribute calls
 // while the viewer is waiting for the first frame.
-function vertexNormals(position: Float32Array, index: Uint32Array) {
-  const normal = new Float32Array(position.length);
-  for (let i = 0; i < index.length; i += 3) {
+function vertexNormals(
+  position: Float32Array,
+  index: Uint32Array,
+  normal: Float32Array,
+  part?: { start: number; count: number; firstVertex: number; vertices: number }
+) {
+  const start = part?.start ?? 0,
+    end = start + (part?.count ?? index.length);
+  const first = part ? 3 * part.firstVertex : 0,
+    last = part ? first + 3 * part.vertices : normal.length;
+  if (part) normal.fill(0, first, last);
+  for (let i = start; i < end; i += 3) {
     const a = 3 * index[i],
       b = 3 * index[i + 1],
       c = 3 * index[i + 2];
@@ -50,7 +64,7 @@ function vertexNormals(position: Float32Array, index: Uint32Array) {
       normal[k + 2] += nz;
     }
   }
-  for (let i = 0; i < normal.length; i += 3) {
+  for (let i = first; i < last; i += 3) {
     const x = normal[i],
       y = normal[i + 1],
       z = normal[i + 2];
@@ -59,7 +73,6 @@ function vertexNormals(position: Float32Array, index: Uint32Array) {
     normal[i + 1] = y * scale;
     normal[i + 2] = z * scale;
   }
-  return new T.BufferAttribute(normal, 3);
 }
 
 export function decodeAtlas(buffer: ArrayBuffer) {
@@ -177,11 +190,21 @@ export function decodeAtlas(buffer: ArrayBuffer) {
     geometry.setAttribute("skinWeight", new T.BufferAttribute(weights, 4, true));
     geometry.setAttribute("tissue", new T.BufferAttribute(samples, 3));
     geometry.setAttribute("structure", new T.BufferAttribute(structures, 1));
-    geometry.setAttribute("normal", vertexNormals(position, indices));
+    const normals = new Float32Array(position.length);
+    vertexNormals(position, indices, normals);
+    geometry.setAttribute("normal", new T.BufferAttribute(normals, 3));
     return { kind, geometry, bounds };
   });
+  const muscle = surfaces.find((s) => s.kind === "muscles")!;
+  if (header.correctives && header.correctives.offset !== offset - 4 - size)
+    throw new Error("Invalid pose field offset");
+  const fields = decodeFields(header.correctives?.groups ?? [], bytes, bind, muscle.geometry, muscle.bounds);
+  const affected = new Set(fields.flatMap((field) => field.parts.map((p) => p.id)));
+  const rest = fields.length
+    ? (muscle.geometry.getAttribute("position").array as Float32Array).slice()
+    : undefined;
   if (offset !== buffer.byteLength) throw new Error("Unexpected atlas data");
-  return { joints: skinning.joints, skinning, bind, surfaces, names, catalog };
+  return { joints: skinning.joints, skinning, bind, surfaces, names, catalog, fields, affected, rest };
 }
 
 export async function loadAtlas() {
@@ -251,14 +274,16 @@ export function createAtlas(atlas: Atlas, ghost: boolean) {
           side: T.BackSide
         })
       : tissueMaterial(kind === "bones", region, selected, secondary);
-    // Keep comparison ranges separate from the primary model without
-    // duplicating the underlying vertex or index buffers.
+    // Comparison has its own pose. Only its mutable muscle positions
+    // need a private buffer (the ghost is unlit).
     let view = geometry;
     if (ghost) {
       view = new T.BufferGeometry();
       view.setIndex(geometry.index);
       for (const [name, attr] of Object.entries(geometry.attributes)) view.setAttribute(name, attr);
     }
+    if (ghost && kind === "muscles" && atlas.rest)
+      view.setAttribute("position", new T.BufferAttribute(atlas.rest.slice(), 3));
     const mesh = new T.SkinnedMesh(view, material);
     mesh.bind(skeleton);
     mesh.castShadow = mesh.receiveShadow = !ghost;
@@ -271,6 +296,23 @@ export function createAtlas(atlas: Atlas, ghost: boolean) {
   });
   type Part = (typeof surfaces)[number]["bounds"][number];
   const muscles = surfaces.find((s) => s.kind === "muscles")!;
+  const tissue = muscles.source;
+  const correctives = atlas.rest
+    ? poseCorrectives(
+        tissue,
+        atlas.fields,
+        atlas.rest,
+        ghost
+          ? undefined
+          : (part) =>
+              vertexNormals(
+                tissue.getAttribute("position").array as Float32Array,
+                tissue.index!.array as Uint32Array,
+                tissue.getAttribute("normal").array as Float32Array,
+                part
+              )
+      )
+    : undefined;
   const windows = new Map<typeof muscles, ReturnType<typeof tissueWindow<Part>>>();
   let study: Dissection | undefined;
   function expose(next?: Dissection) {
@@ -309,10 +351,13 @@ export function createAtlas(atlas: Atlas, ghost: boolean) {
       point = new T.Vector3();
     let min = Infinity,
       vertex = part.firstVertex;
+    // Pick the same material point no matter which phase is viewed first.
+    const vertices = mesh.geometry.getAttribute("position");
+    const rest = mesh === muscles.mesh && !separation ? atlas.rest : undefined;
     for (let i = vertex; i < part.firstVertex + part.vertices; i++) {
-      const distance = point
-        .fromBufferAttribute(mesh.geometry.getAttribute("position"), i)
-        .distanceToSquared(center);
+      if (rest) point.fromArray(rest, 3 * i);
+      else point.fromBufferAttribute(vertices, i);
+      const distance = point.distanceToSquared(center);
       if (distance < min) {
         min = distance;
         vertex = i;
@@ -334,7 +379,7 @@ export function createAtlas(atlas: Atlas, ghost: boolean) {
   function prepareSpread() {
     const { mesh, all: bounds } = muscles;
     const pos = mesh.geometry.getAttribute("position") as T.BufferAttribute;
-    const original = pos.array.slice();
+    const original = atlas.rest ?? pos.array.slice();
     const b = atlas.bind;
     const axes = [new T.Line3(b.hips, b.head)];
     for (const side of ["L", "R"] as const) {
@@ -388,6 +433,7 @@ export function createAtlas(atlas: Atlas, ghost: boolean) {
     if (ghost || amount === separation) return;
     spread ??= prepareSpread();
     spread(amount);
+    correctives?.rebase();
     separation = amount;
   }
 
@@ -395,6 +441,7 @@ export function createAtlas(atlas: Atlas, ghost: boolean) {
     region.value = focus;
     eyes.visible = muscles;
     atlas.skinning.update(rig, bones);
+    if (muscles) correctives?.update(rig);
     for (const { mesh, kind } of surfaces)
       mesh.visible = muscles ? !ghost || kind === "muscles" : kind === "bones";
   }
@@ -512,6 +559,8 @@ export function createAtlas(atlas: Atlas, ghost: boolean) {
         if (part.start < start || part.start >= start + count) continue;
         box.makeEmpty();
         for (const id of part.joints) box.union(working.copy(part.box).applyMatrix4(transforms[id]));
+        // Each rigid transform preserves the 50 mm pose offset bound.
+        if (atlas.affected.has(part.id)) box.expandByScalar(0.05);
         if (!ray.intersectBox(box, point)) continue;
         const distance = box.containsPoint(ray.origin) ? 0 : ray.origin.distanceTo(point);
         if (distance <= nearest) candidates.push({ mesh, part, distance });

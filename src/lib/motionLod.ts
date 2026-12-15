@@ -148,6 +148,14 @@ export function motionView(atlas: Atlas, indices: Uint32Array[], groups: Group[]
         );
         if (i === -1) return;
         view = surfaces[i];
+        // A comparison pose has independent corrective positions.
+        if (view.getAttribute("position") !== node.geometry.getAttribute("position")) {
+          const comparison = new BufferGeometry().setIndex(view.index);
+          for (const [name, attr] of Object.entries((node.geometry as BufferGeometry).attributes))
+            comparison.setAttribute(name, attr);
+          geometries.add(comparison);
+          view = comparison;
+        }
         filtered = atlas.surfaces[i].kind === "muscles";
         if (!node.material.transparent) light = playbackMaterial(atlas.surfaces[i].kind === "bones");
       } else {

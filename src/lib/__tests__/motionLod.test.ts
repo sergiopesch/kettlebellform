@@ -66,11 +66,14 @@ it("keeps the posed atlas, cutaway and comparison aligned and restores full deta
   const [main, compare] = models;
   const saved = models.map((m) => ({ geometry: m.geometry, material: m.material }));
   const original = main.geometry.getAttribute("position");
+  const ghostPosition = compare.geometry.getAttribute("position");
+  expect(ghostPosition).not.toBe(original);
   expect(() =>
     motion.draw(() => {
       expect(main.geometry).not.toBe(saved[0].geometry);
       expect(main.geometry.getAttribute("position")).toBe(original);
       expect(main.geometry.index).toBe(compare.geometry.index);
+      expect(compare.geometry.getAttribute("position")).toBe(ghostPosition);
       expect(compare.material).toBe(saved[1].material);
       expect(Array.isArray(main.material) || main.material.clippingPlanes).toEqual([plane]);
       throw new Error("interrupted paint");

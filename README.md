@@ -232,6 +232,8 @@ The remaining release gates require real evidence: a two-person audible sign-off
 - [Rendering the 4K anatomy guides](docs/rendering.md)
 - [Swing lab engineering review](docs/SWING_LAB_REVIEW.md)
 - [Musculoskeletal atlas, credits and rebuild](docs/atlas.md)
+- [Joint motion, contact measurements and remaining overlaps](docs/joint-study.md)
+- [Biomechanics sources](docs/biomechanics-literature.md) and [mesh deformation research](docs/deformation-literature.md)
 - [Generated and source assets](docs/assets.md)
 
 ## License

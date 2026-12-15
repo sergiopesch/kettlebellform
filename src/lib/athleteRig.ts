@@ -28,9 +28,11 @@ const offset = (origin: Vector3, vector: Vector3, rotation: Quaternion) =>
 // First remove the abduction in the rest pose, then tilt in the sagittal
 // plane. This keeps the elbow and knee axes stable through vertical.
 export function aim(rest: Vector3, angle: number, lateral: number) {
+  const length = rest.length();
+  if (!length) return new Quaternion();
   const vertical = Math.hypot(rest.y, rest.z);
   const neutral = pitch(Math.atan2(rest.z, -rest.y));
-  const sweep = Math.asin(lateral / rest.length()) - Math.atan2(rest.x, vertical);
+  const sweep = Math.asin(MathUtils.clamp(lateral / length, -1, 1)) - Math.atan2(rest.x, vertical);
   return pitch(angle).multiply(roll(sweep)).multiply(neutral);
 }
 
@@ -54,6 +56,17 @@ function kneeWidth(hip: number, thigh: number, shin: number, flexion: number, ha
   return straight + (Math.sin(toeOut) * shin * thigh * Math.sin(flexion)) / chord;
 }
 
+// Independent segment limits can still fold a noisy chain back through
+// itself. Split the excess equally, the least-squares change to the two
+// observed pitches. Leave 40 degrees of opening at a full fold. These are
+// display constraints for this symmetric swing model, not assessment limits.
+const maxBend = MathUtils.degToRad(140);
+function hinge(a: number, b: number) {
+  const bend = a - b;
+  const excess = (bend - MathUtils.clamp(bend, 0, maxBend)) / 2;
+  return [a - excess, b + excess] as const;
+}
+
 // The camera only supplies 2D segment directions. Preserve the rig's bone
 // lengths and foot contacts. Width, grip and depth are illustrative.
 export function solveRig(bind: BindPose, pose: Pose, forward = facing(pose), halfStance = swingStance): Rig {
@@ -63,12 +76,14 @@ export function solveRig(bind: BindPose, pose: Pose, forward = facing(pose), hal
     if (!(Math.hypot(dx, dy) > 1e-5)) return fallback;
     return MathUtils.clamp(Math.atan2(dx, dy), min, max);
   }
-  const shin = angle(pose.ankle, pose.knee, -0.25, 1);
-  const thigh = angle(pose.knee, pose.hip, -1.75, 0.25);
-  const lean = angle(pose.hip, pose.shoulder, -0.35, 1.5);
+  const [shin, thigh] = hinge(angle(pose.ankle, pose.knee, -0.25, 1), angle(pose.knee, pose.hip, -1.75, 0.25));
+  const lean = MathUtils.clamp(angle(pose.hip, pose.shoulder, -0.35, 1.5), thigh - 0.35, thigh + maxBend);
   const reach = angle(pose.wrist, pose.shoulder, -2.65, 1.45);
-  const arm = angle(pose.elbow, pose.shoulder, -2.65, 1.45, reach);
-  const forearm = angle(pose.wrist, pose.elbow, -2.9, 1.5, arm);
+  const upperPitch = angle(pose.elbow, pose.shoulder, -2.65, 1.45, reach);
+  const [upperArm, lowerArm] = hinge(upperPitch, angle(pose.wrist, pose.elbow, -2.9, 1.5, upperPitch));
+  // Carry the forearm with the shoulder adjustment to preserve the hinge.
+  const arm = MathUtils.clamp(upperArm, lean - Math.PI, lean + Math.PI / 3);
+  const forearm = lowerArm + (arm - upperArm);
   const neck = angle(pose.shoulder, pose.ear, lean - 0.45, lean + 0.45, lean);
   const rig = {} as Rig;
   for (const side of ["L", "R"] as const) {

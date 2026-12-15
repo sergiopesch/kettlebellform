@@ -19,9 +19,11 @@ The adapted atlas data in [`src/assets/atlas.bin`](../src/assets/atlas.bin) and 
 
 ## What changed in KB FORM
 
-We simplified the source meshes and rigged them to 15 primary joints. The atlas derives eight additional transforms from them, four on each side of the body. Spheres fitted to the articular surfaces of the femoral and humeral heads place the hip and shoulder pivots. A circle fitted to a side view of the femoral condyles places the knee axis. Long bones follow a single joint. Each kneecap moves as a rigid mesh around the femoral condyles. Its rotation interpolates between thigh and shin, and its radius decreases slightly in flexion. The distal quadriceps and patellar retinacula follow it.
+The simplified meshes follow 15 primary joints. The atlas derives 28 additional transforms per side to move the shoulder girdle, hamstrings, kneecap and spanning tissues. Spheres fitted to the articular surfaces of the femoral and humeral heads place the hip and shoulder pivots. A circle fitted to a side view of the femoral condyles places the knee axis. Long bones remain rigid.
 
-As the upper arm rises relative to the trunk, the shoulder blade rotates upward about the shoulder centre. The collarbone pivots near the sternum to follow the acromion. The shoulder blade cannot glide independently on the rib cage in this model. The long hamstrings follow the pelvis near their upper attachments and follow the thigh farther down. These [derived transforms](../src/lib/atlasJoints.ts) illustrate coordinated motion. Camera tracking supplies no independent measurements of them.
+During a squat the shin can rotate around its long axis without moving either endpoint. The kneecap travels along a curved path and tilts separately. Intermediate frames guide the distal quadriceps and tissues behind the knee around the condyles. During a press the scapula rotates upward and tilts, and the clavicle pivots near the sternum to follow the acromion. The shoulder centre remains fixed relative to the trunk. The model cannot reproduce independent scapular glide along the ribs.
+
+The deltoid heads follow different paths from the collarbone and shoulder blade to the upper arm. The long hamstrings follow the pelvis near their upper attachments and follow the thigh farther down. Around the hip and elbow, the viewer blends precomputed muscle shapes using the relative orientation of the adjacent segments. The [joint study](joint-study.md) describes the fitting, tests, residual overlaps and limitations. Camera tracking supplies no independent measurements of these [derived transforms](../src/lib/atlasJoints.ts) or tissue shapes.
 
 The model includes the hip and shoulder labra, knee menisci and interpubic disc.
 
@@ -36,11 +38,13 @@ The **Skeleton** layer includes cartilage and discs. The **Muscles** layer inclu
 | Skeleton | 301 | 102,754 | 204,607 |
 | Muscles | 474 | 173,615 | 344,046 |
 
-After gzip decompression, a four-byte unsigned little-endian integer gives the byte length of the UTF-8 JSON header. That header contains the model credits, license URL, joint positions and ordered part names and counts. The remaining bytes encode each surface’s positions, texture coordinates, skin weights, tissue and focus labels, ambient occlusion and triangle indices.
+After gzip decompression, a four-byte unsigned little-endian integer gives the byte length of the UTF-8 JSON header. That header contains the model credits, license URL, joint positions and ordered part names and counts. The surface streams encode positions, texture coordinates, skin weights, tissue and focus labels, ambient occlusion and triangle indices.
+
+The optional `correctives` header records a byte offset from the end of the header and one group per joint and side. After the surfaces each group stores a sorted list of unsigned little-endian 32-bit muscle vertex indices, then signed 8-bit XYZ offsets in target-major order. The group supplies the offset scale in metres, joint names, quaternion control orientations, kernel width and regularized inverse matrix. These data are part of the adapted atlas under the same license. A rebuild without this step yields the uncorrected surface streams.
 
 ## Playback and inspection
 
-A software WebGL renderer can use a smaller set of triangle indices while the model moves. This keeps the same vertices, weights and names across 775 meshes and draws 34,267 triangles with simplified lighting. Pausing, isolating a structure, zooming in past 1.5× or exporting a 4K image uses full geometry. Dissect builds a filtered index buffer on demand, sharing the original vertex data for rendering, picking and export. For this atlas the two extra index arrays together reserve 593,232 bytes, sized for the largest named group or any two parts. Duplicating both full index arrays would take 6,583,836 bytes. The software playback path retains the exact selected muscles and colours. An isolated pair uses full geometry for both parts. The 548,653 triangles in the table above include both layers. If the optional index file cannot load, the full mesh remains available. A browser without WebGL 2 can step through four Blender studies per exercise.
+A software WebGL renderer can use a smaller set of triangle indices while the model moves. This keeps the same vertices, weights and names across 775 meshes and draws 34,319 triangles with simplified lighting. Pausing, isolating a structure, zooming in past 1.5× or exporting a 4K image uses full geometry. Dissect builds a filtered index buffer on demand, sharing the original vertex data for rendering, picking and export. For this atlas the two extra index arrays together reserve 593,232 bytes, sized for the largest named group or any two parts. Duplicating both full index arrays would take 6,583,836 bytes. The software playback path retains the exact selected muscles and colours. An isolated pair uses full geometry for both parts. The 548,653 triangles in the table above include both layers. If the optional index file cannot load, the full mesh remains available. A browser without WebGL 2 can step through four Blender studies per exercise.
 
 After rebuilding the atlas, run `node scripts/build-motion-lod.mjs` to regenerate the playback indices. The script uses the Meshoptimizer simplifier supplied with Three.js. Run `npm test -- motionLod` to check the source hash, part boundaries and coverage.
 
@@ -70,9 +74,13 @@ blender --background --factory-startup --disable-autoexec --python-exit-code 1 \
   --python scripts/extract-atlas.py -- /tmp/kb-atlas/anatomy.blend /tmp/kb-atlas/raw.npz
 python3 -m venv /tmp/kb-atlas/venv
 /tmp/kb-atlas/venv/bin/python -m pip install \
-  numpy==2.3.5 scipy==1.17.0 fast-simplification==0.2.0 embreex==4.4.0.post1
+  numpy==2.3.5 scipy==1.17.0 fast-simplification==0.2.0 embreex==4.4.0.post1 libigl==2.6.3
 OPENBLAS_NUM_THREADS=1 /tmp/kb-atlas/venv/bin/python scripts/build-atlas.py /tmp/kb-atlas/raw.npz src/assets/atlas.bin
 echo '3dc709df10634bd603fd3b2a45ae70f5fd58d82d2621ecca394c3575e8a4cc89  src/assets/atlas.bin' | sha256sum --check
 /tmp/kb-atlas/venv/bin/python scripts/test_atlas.py
-npm test -- src/lib/__tests__/atlas.test.ts
+# Fit muscle corrections from the current rig. Node dependencies must be installed.
+node scripts/contact-samples.mjs /tmp/kb-atlas/samples.json
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 /tmp/kb-atlas/venv/bin/python scripts/bake-contact.py /tmp/kb-atlas/samples.json src/assets/atlas.bin --jobs 4
+node scripts/build-motion-lod.mjs
+npm test -- atlas motionLod poseCorrectives kneeTracking shoulderWrap
 ```
