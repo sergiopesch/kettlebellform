@@ -8,11 +8,11 @@ export type SectionMap = ReturnType<typeof paintSection>;
 
 // Reuse the exact same projected paths for picking, preview and 4K redraw.
 // Never fill an incomplete contour. Even-odd fill keeps nested lumens open.
-export function paintSection(canvas: HTMLCanvasElement, frame: SectionFrame) {
+export function paintSection(canvas: HTMLCanvasElement, frame: SectionFrame, density = 1) {
   const ctx = canvas.getContext("2d", { alpha: false })!;
   const { width: w, height: h } = canvas;
   const size = Math.min(w, h);
-  const px = Math.max(0.9, size / 360);
+  const px = Math.max(0.9 * density, size / 360);
   const { settings } = frame;
   const { color, edges } = planes[settings.axis];
   const { sx, sy, x, y, pixels, pick } = mapSpace(frame, w, h);
@@ -121,9 +121,12 @@ export function paintSection(canvas: HTMLCanvasElement, frame: SectionFrame) {
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   ctx.font = "bold " + 13 * px + "px Inter, sans-serif";
+  // Keep the marker discs clear of the ruler and zoom buttons in short
+  // landscape maps. Geometry stays in model space at every pixel ratio.
+  const sideY = Math.min(h / 2, Math.max(15 * px, h - 62 * px));
   for (const [i, [a, b]] of [
-    [15 * px, h / 2],
-    [w - 15 * px, h / 2],
+    [15 * px, sideY],
+    [w - 15 * px, sideY],
     [w / 2, 15 * px],
     [w / 2, h - 15 * px]
   ].entries()) {

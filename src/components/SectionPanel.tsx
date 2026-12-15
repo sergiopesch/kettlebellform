@@ -50,7 +50,7 @@ export function SectionPanel({ ref, settings: s, change, inspect, pause }: Props
       height = Math.round(dpr * el.clientHeight);
     if (el.width !== width) el.width = width;
     if (el.height !== height) el.height = height;
-    const painted = paintSection(el, frame);
+    const painted = paintSection(el, frame, dpr);
     map.current = painted;
     const list = painted.parts.map((p) => p.name).sort();
     setNames((old) => (old.length === list.length && old.every((name, i) => list[i] === name) ? old : list));
