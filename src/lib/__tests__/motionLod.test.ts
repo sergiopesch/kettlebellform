@@ -3,10 +3,13 @@
 import { readFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { gunzipSync } from "node:zlib";
-import { Plane, SkinnedMesh } from "three";
+import { Plane, ShaderMaterial, SkinnedMesh, type DataTexture } from "three";
 import { it, expect } from "vitest";
 import { createAtlas, decodeAtlas } from "../atlas";
-import { decodeMotion, motionView } from "../motionLod";
+import { decodeMotion, motionView, slowPlayback } from "../motionLod";
+import { movementRig } from "../movementRig";
+import { lessons } from "../movements";
+import { dissectionAt } from "../studyFocus";
 
 async function unpack(name: string) {
   const compressed = await readFile(new URL("../../assets/" + name + ".bin", import.meta.url));
@@ -54,14 +57,13 @@ it("keeps the posed atlas, cutaway and comparison aligned and restores full deta
   primary.reveal(plane);
   const groups = [primary.group, ghost.group];
   const motion = motionView(atlas, indices, groups);
-  const models = groups.map(
-    (group) =>
-      group.children.find(
-        (node): node is SkinnedMesh =>
-          node instanceof SkinnedMesh &&
-          node.geometry.getAttribute("structure") ===
-            atlas.surfaces.find((s) => s.kind === "muscles")!.geometry.getAttribute("structure")
-      )!
+  const models = groups.map((group) =>
+    group.children.find(
+      (node): node is SkinnedMesh =>
+        node instanceof SkinnedMesh &&
+        node.geometry.getAttribute("structure") ===
+          atlas.surfaces.find((s) => s.kind === "muscles")!.geometry.getAttribute("structure")
+    )!
   );
   const [main, compare] = models;
   const saved = models.map((m) => ({ geometry: m.geometry, material: m.material }));
@@ -84,4 +86,93 @@ it("keeps the posed atlas, cutaway and comparison aligned and restores full deta
     expect(m.material).toBe(saved[i].material);
   }
   motion.dispose();
+});
+
+it("uses no more than the two normalized influences evaluated by the tissue shaders", () => {
+  for (const { geometry } of atlas.surfaces) {
+    const weights = geometry.getAttribute("skinWeight");
+    expect(weights.normalized).toBe(true);
+    for (let i = 0; i < weights.count; i++) {
+      const sum = weights.getX(i) + weights.getY(i);
+      if (Math.abs(sum - 1) > 1e-6 || weights.getZ(i) !== 0 || weights.getW(i) !== 0)
+        throw new Error("Extra or missing influence at vertex " + i);
+    }
+  }
+});
+
+it("keeps hidden bones out of local dissection during playback and when returning to full detail", () => {
+  const body = createAtlas(atlas, false);
+  const squat = lessons.find(({ id }) => id === "squat")!;
+  const meshes = body.group.children.filter((m): m is SkinnedMesh => m instanceof SkinnedMesh);
+  body.update(movementRig(atlas.bind, squat.id, 0.48), true, 0);
+  body.select(null, dissectionAt(squat, 2, "patella", "Left", true));
+  const playback = motionView(atlas, indices, [body.group]);
+  try {
+    for (const key of ["patella", "menisci", "inner"] as const) {
+      body.select(null, dissectionAt(squat, 2, key, "Left", true));
+      const views = meshes.map(({ geometry }) => geometry);
+      expect(views.every(({ drawRange }) => Number.isFinite(drawRange.count))).toBe(true);
+      playback.draw(
+        () => {
+          for (const [i, m] of meshes.entries()) expect(m.geometry).toBe(views[i]);
+        },
+        0,
+        true
+      );
+      for (const [i, m] of meshes.entries()) expect(m.geometry).toBe(views[i]);
+    }
+  } finally {
+    body.clear();
+    playback.dispose();
+  }
+});
+
+it("follows the live muscle displacement texture through a rep and resets at zero spread", () => {
+  const body = createAtlas(atlas, false);
+  const surface = atlas.surfaces.find((s) => s.kind === "muscles")!;
+  const muscle = body.group.children.find(
+    (node): node is SkinnedMesh => node instanceof SkinnedMesh && node.geometry === surface.geometry
+  )!;
+  const playback = motionView(atlas, indices, [body.group]);
+  const read = () => {
+    let texture: DataTexture | undefined;
+    playback.draw(() => {
+      if (!(muscle.material instanceof ShaderMaterial)) throw new Error("Missing playback material");
+      texture = muscle.material.uniforms.exploded.value;
+    }, 0);
+    if (!texture) throw new Error("Missing displacement texture");
+    return texture;
+  };
+  try {
+    body.separate(0.8);
+    body.update(movementRig(atlas.bind, "squat", 0), true, 0);
+    const texture = read();
+    const offsets = texture.image.data;
+    if (!offsets) throw new Error("Missing displacement data");
+    const before = offsets.slice();
+    expect(before.some((v) => v !== 0)).toBe(true);
+    body.update(movementRig(atlas.bind, "squat", 0.48), true, 0);
+    expect(read()).toBe(texture);
+    expect(offsets.some((v, i) => before[i] !== v)).toBe(true);
+    body.separate(0);
+    expect(read()).toBe(texture);
+    expect(offsets.every((v) => v === 0)).toBe(true);
+  } finally {
+    body.separate(0);
+    playback.dispose();
+  }
+});
+
+it("reserves automatic simplification for sustained slow playback", () => {
+  const slow = slowPlayback();
+  let now = 0;
+  const frame = (ms: number) => slow((now += ms), true);
+  expect(frame(16)).toBe(false);
+  expect(frame(470)).toBe(false);
+  for (let i = 0; i < 20; i++) expect(frame(34)).toBe(false);
+  for (let i = 0; i < 5; i++) expect(frame(60)).toBe(false);
+  expect(slow(now, false)).toBe(false);
+  expect(frame(1500)).toBe(false);
+  for (let i = 0; i < 5; i++) expect(frame(60)).toBe(false);
+  expect(frame(60)).toBe(true);
 });

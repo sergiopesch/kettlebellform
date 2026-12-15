@@ -1,6 +1,6 @@
 # Movement lab
 
-Open `/` and choose a lift from the sidebar or **Exercises** on a phone. **Sequence** shows four moments side by side. Tap a pose or press **1** through **4** to jump to it. Slow playback to ¼ speed or use **Loop phase** to repeat a segment. Drag to orbit and pinch to zoom. With the model focused, use arrow keys to rotate, **+** and **−** to zoom, **Home** to reset and **Space** to play or pause.
+Open `/` and choose a lift from the sidebar or **Exercises** on a phone. **Sequence** shows four moments side by side. Tap a pose or press **1** through **4** to jump to it. Slow playback to ¼ speed or use **Loop phase** to move forward and back through a segment. Drag to orbit, pinch or scroll to zoom around a point, and pan with two fingers or Shift-drag. With the model focused, use arrow keys to rotate, **Shift** and arrows to pan, **+** and **−** to zoom, **Home** to reset and **Space** to play or pause.
 
 On the hosted app, **Copy exercise link** saves the pose, layer, camera view, selected structure or group, visibility of the surrounding anatomy, labels, path, cut and spread where applicable. It shares only the example. No recording or tracking data goes into the link.
 
@@ -27,7 +27,40 @@ The curve follows the example through one complete movement. Tap it or **Movemen
 
 For a joint close-up the graph follows the selected region and side. Tap the graph to keep the close-up and see the angle guide without the handle path. **Arm lift** is the 3D angle between the upper arm and a downward line parallel to the torso at the shoulder. It measures the overall elevation of the upper arm relative to the trunk. It cannot separate scapular motion from rotation at the glenohumeral joint. The other angles use the main joint centres, independent of the small surface glides in the atlas.
 
-Switch between **Body**, **Muscles**, **Bones**, **Dissect**, **Peel** and **Explode** without changing the time. Drag the divider in Peel to expose the skeleton beneath the muscles. Use arrow keys for finer adjustments. The divider follows the camera as you orbit. **Spread** displaces intact muscles away from nearby skeletal segments in the rest pose. The moving rig then deforms them. Return to Muscles to see the approximate attachments in context. Labels on Muscles and Bones lead to a representative structure. Tap a mesh or search in **Find structure** to inspect one. Switch sides on paired structures, choose **Isolate** for a close-up or **In context** to see its neighbours. Each note links to anatomy background. See [atlas construction and license](atlas.md) and [anatomical references](science.md). Fibre shading follows estimated mesh axes. The simplified rig can have surface intersections around deep bends, fingers and the bell.
+Switch between **Body**, **Muscles**, **Bones**, **Dissect**, **Peel** and **Explode** without resetting the playhead, orientation, zoom or pan. If you focused on a joint, pair or individual structure, its unseparated position remains the camera target even when the selected layer hides it. Choose **Reset view** to return to the full pose. Drag the divider in Peel to expose the skeleton beneath the muscles. Use arrow keys for finer adjustments. The divider follows the camera as you orbit. Labels on Muscles and Bones lead to a representative structure. Tap a mesh or search in **Find structure** to inspect one. Switch sides on paired structures, choose **Isolate** for a close-up or **In context** to see its neighbours. Each note links to anatomy background. See [atlas construction and license](atlas.md) and [anatomical references](science.md). Fibre shading follows estimated mesh axes. The simplified rig can have surface intersections around deep bends, fingers and the bell.
+
+## Exploded view and motion checks
+
+Try [Goblet squat with the legs separated](/?exercise=squat&at=0.48&layer=explode&area=legs&spread=0.8) on a running copy of the app. Press **Play** at ¼ speed. Compare the two marked muscles as the knee extends. The hollow dots follow their original locations and the solid dots follow the displaced tissue. A visible dotted segment connects the two positions when they are far enough apart on screen.
+
+Use the region menu to spread the whole body, shoulders, arms, torso, hips or legs. Drag the slider directly or tap the arrows to reassemble and restore the last distance. Automatic transitions respect reduced motion settings. Changing regions passes through the assembled pose. The percentages describe the illustration. They have no physical meaning for muscle strain or activation. Use the assembled view to study approximate attachments.
+
+### Shape during separation
+
+[Explode](../src/lib/explode.ts) applies one translation to each structure after the rig and corrective shapes have posed it. The direction rotates with a nearby segment. Adjacent groups have different paths, with short travel for tissue extending into the grip. The skeleton, feet and small facial structures stay together. The full shader, playback shader, shadow pass, picking and export all use the same offsets. Muscle positions in a spread view can still obscure one another from a given angle.
+
+We compared full spread with zero spread at the four illustrated times in all ten lifts. Across 513,077 distinct indexed muscle edges per pose, **20,523,080 comparisons** in total, the previous version changed 2,075,292 lengths by more than 1 mm. The new version changed zero by more than 0.01 mm. This checks distortion introduced by separating an already posed surface. It cannot verify the underlying deformation, tissue clearance or human anatomy.
+
+### Motion through holds and reversals
+
+The [rig](../src/lib/movementRig.ts) joins movement to holds with fifth-degree curves that match position, speed and acceleration. The dip and drive of the push press share a reversal acceleration. The swing and march retain their existing timing. [Phase playback](../src/lib/playback.ts) reverses at zero speed, preserving direction on pause and resume. Full reps continue forward.
+
+We measured the largest rate of change in handle acceleration (jerk, in m/s³) over one nominal rep at 60 samples per second. These finite differences include the loop boundary. Frame rate, clinical outcomes and the quality of a person's technique are separate questions.
+
+| Exercise | Previous | Revised |
+| --- | ---: | ---: |
+| Kettlebell swing | 119.28 | 119.28 |
+| Goblet squat | 120.05 | 36.57 |
+| Deadlift | 96.19 | 40.88 |
+| Single-arm row | 75.63 | 30.14 |
+| Strict press | 119.80 | 43.36 |
+| Split squat | 63.54 | 19.35 |
+| Romanian deadlift | 74.42 | 20.10 |
+| Two-hand curl | 119.83 | 41.69 |
+| Push press | 1,028.42 | 519.82 |
+| Suitcase march | 4.53 | 4.53 |
+
+Run `node scripts/measure-explosion.mjs` and `node scripts/measure-timing.mjs --hz 60`. For the previous values, run copies of those same two scripts in a checkout of [61d5375](https://github.com/sergiopesch/kettlebellform/commit/61d53750beebed6b951b420db66991d0a0b322af) with its own dependencies. The [browser tests](../e2e/explore.spec.ts) separately compare camera parameters across six layers, projected joint coordinates across the atlas layers, and touch gestures in a phone viewport. The clothed model uses a different bind pose.
 
 ## Camera practice
 

@@ -19,6 +19,7 @@ export type PoseCaption = {
       lesson: string;
       step: readonly [number, string, string];
       separated: boolean;
+      separationLabel?: string;
       cut?: boolean;
       sample?: never;
     }
@@ -213,7 +214,7 @@ function captionStudy(ctx: CanvasRenderingContext2D, caption: PoseCaption) {
         : caption.cut
           ? "MUSCLE & BONE"
           : caption.separated
-            ? "EXPLODED VIEW"
+            ? (caption.separationLabel ?? "EXPLODED VIEW")
             : "MOVEMENT STUDY",
       1440,
       36,

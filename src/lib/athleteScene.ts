@@ -1,7 +1,7 @@
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import * as T from "three";
 import { createAtlas, loadAtlas, type AtlasSelection } from "./atlas";
-import { loadMotion, motionView } from "./motionLod";
+import { loadMotion, motionView, slowPlayback } from "./motionLod";
 import { renderPosePng } from "./poseExport";
 import athleteUrl from "../assets/athlete.glb?url";
 import type { AnatomyLayerState } from "../types";
@@ -9,6 +9,8 @@ import type { MotionSample, Rep } from "./repReview";
 import { movementRig, jointSample, type JointFocus } from "./movementRig";
 import { stepAt, type Movement } from "./movements";
 import type { Dissection } from "./studyFocus";
+import type { ExplodeRegion } from "./explode";
+import { regions, studyFraming } from "./studyLink";
 import { facing, solveRig, type BindPose, type Rig } from "./athleteRig";
 
 type Joint = keyof BindPose;
@@ -21,6 +23,8 @@ export type SceneFrame = {
   selection?: AtlasSelection | null;
   sample?: MotionSample;
   study?: Dissection;
+  follow?: string | Dissection;
+  area?: ExplodeRegion;
 
   layers: AnatomyLayerState;
   rep?: Rep;
@@ -254,13 +258,14 @@ function athlete(model: Model, ghost = false) {
     layers: AnatomyLayerState,
     example: boolean,
     region?: SceneFrame["region"],
-    mode?: SceneFrame["mode"]
+    mode?: SceneFrame["mode"],
+    trackMuscle = false
   ) {
     const anatomical = anatomy && mode && mode !== "athlete";
     skin.visible = !anatomical && (ghost || layers.body || layers.muscles);
     if (anatomy) {
       anatomy.group.visible = !!anatomical;
-      if (anatomical) anatomy.update(rig, mode === "muscles", atlasFocus(layers, region));
+      if (anatomical) anatomy.update(rig, mode === "muscles", atlasFocus(layers, region), trackMuscle);
     }
     regions.value = !layers.muscles ? 0 : region === "Core" ? 2 : region === "Shoulders" ? 3 : 1;
     if (skin.visible)
@@ -426,7 +431,11 @@ export function createStage(canvas: HTMLCanvasElement, model: Model, live: boole
   let lastGesture = -Infinity;
   const motionController = new AbortController();
   let motion: ReturnType<typeof motionView> | undefined;
-  if (model.atlas && software) {
+  const slow = slowPlayback();
+  let requestedMotion = false;
+  function prepareMotion() {
+    if (requestedMotion || !model.atlas) return;
+    requestedMotion = true;
     const atlas = model.atlas;
     loadMotion(atlas, motionController.signal)
       .then((indices) => {
@@ -436,20 +445,54 @@ export function createStage(canvas: HTMLCanvasElement, model: Model, live: boole
         // Playback can use the full model without the optional index stream.
       });
   }
-  let target = new T.Vector3(0, 0.875, 0.16);
+  if (software) prepareMotion();
+  const target = new T.Vector3(0, 0.875, 0.16);
+  const pan = new T.Vector3();
   let range = 1;
-  // Magnification follows the selected vertex, including through playback.
+  let reference: Rig | undefined;
+  let staleTarget = true;
+  let stalePose = true;
+  function updateMatrices() {
+    if (!stalePose) return;
+    body.group.updateMatrixWorld(true);
+    stalePose = false;
+  }
+
+  // The camera follows unseparated anatomy independently of what is
+  // currently visible. A layer change must never become a framing command.
+  function anchor() {
+    if (!current?.movement) return body.anatomy?.anchor();
+    const focus = current.follow;
+    if (!focus || !body.anatomy || !reference) return;
+    if (typeof focus !== "string" && focus.joint) {
+      const { region, side } = focus.joint;
+      const center = reference[`${region}${side}`].position.clone();
+      if (region === "hip") center.lerp(reference[`knee${side}`].position, 0.3);
+      if (region === "shoulder") center.lerp(reference[`elbow${side}`].position, 0.17);
+      return center;
+    }
+    updateMatrices();
+    const landmark = body.anatomy.cameraLandmark;
+    if (typeof focus === "string") return landmark(focus);
+    const a = landmark(focus.structures[0].name);
+    const b = landmark(focus.structures[1].name);
+    return a && b ? a.lerp(b, 0.5) : (a ?? b);
+  }
   function retarget() {
-    const next = new T.Vector3(0, mode && mode !== "athlete" ? 0.85 : 0.89, 0.16);
+    if (!staleTarget) return;
+    staleTarget = false;
+    const next = new T.Vector3(0, current?.movement || (mode && mode !== "athlete") ? 0.85 : 0.89, 0.16);
     if (current?.movement) {
       const id = current.movement.id;
       if (id === "push" || id === "press") next.y += 0.15;
       next.z = id === "swing" ? 0.16 : id === "split" ? -0.12 : 0.06;
     }
-    const anchor = range > 1 ? body.anatomy?.anchor() : null;
-    if (anchor) next.lerp(anchor, Math.min(1, (range - 1) * 2));
-    camera.position.add(next.clone().sub(target));
-    target = next;
+    const point = current?.movement || range > 1 ? anchor() : undefined;
+    if (point) next.lerp(point, current?.movement ? 1 : T.MathUtils.smoothstep(range, 1, 1.5));
+    if (current?.movement) next.add(pan);
+    camera.position.sub(target).add(next);
+    target.copy(next);
+    camera.updateMatrixWorld();
   }
   const section = new T.Plane();
   function alignSection() {
@@ -457,7 +500,9 @@ export function createStage(canvas: HTMLCanvasElement, model: Model, live: boole
     // The divider is a fraction of the orthographic view. Hold that plane
     // fixed in world space when the exporter changes the camera framing.
     const right = new T.Vector3(1, 0, 0).applyQuaternion(camera.quaternion);
-    const at = target.clone().addScaledVector(right, (current.cut - 0.5) * (camera.right - camera.left));
+    const at = target
+      .clone()
+      .addScaledVector(right, T.MathUtils.lerp(camera.left, camera.right, current.cut));
     section.setFromNormalAndCoplanarPoint(right, at);
   }
   function gesture() {
@@ -473,26 +518,39 @@ export function createStage(canvas: HTMLCanvasElement, model: Model, live: boole
     lastGesture = now;
   }
   const paint = () => renderer.render(scene, camera);
-  const render = () => {
+  function present() {
+    if (disposed) return;
+    // Playback already runs on the display clock. Draw its new pose and
+    // HTML annotations together, avoiding a second frame of input latency.
+    if (request) cancelAnimationFrame(request);
+    request = 0;
+    retarget();
+    alignSection();
+    const moving = playing || !!interactionTimer;
+    const wholeAtlas =
+      !!current &&
+      mode !== "athlete" &&
+      !current.selection?.isolated &&
+      !current.study?.pairOnly &&
+      !current.study?.local;
+    if (!requestedMotion && slow(performance.now(), playing && !!current?.movement && wholeAtlas))
+      prepareMotion();
+    const reduced = moving && wholeAtlas ? motion : undefined;
+    renderer.shadowMap.enabled = shadows && !moving;
+    resize(canvas.clientWidth, canvas.clientHeight, moving);
+    if (reduced && current)
+      reduced.draw(paint, atlasFocus(current.layers, current.region), !!current.study || !!current.selection);
+    else paint();
+    const quality = reduced ? "motion" : "full";
+    if (canvas.dataset.quality !== quality) canvas.dataset.quality = quality;
+  }
+  function render() {
     if (request || disposed) return;
     request = requestAnimationFrame(() => {
       request = 0;
-      retarget();
-      alignSection();
-      const moving = playing || !!interactionTimer;
-      const reduced =
-        moving && current && !current.selection && !current.study?.pairOnly && range <= 1.5
-          ? motion
-          : undefined;
-      renderer.shadowMap.enabled = shadows && !moving;
-      resize(canvas.clientWidth, canvas.clientHeight, moving);
-      if (reduced && current)
-        reduced.draw(paint, atlasFocus(current.layers, current.region), !!current.study);
-      else paint();
-      const quality = reduced ? "motion" : "full";
-      if (canvas.dataset.quality !== quality) canvas.dataset.quality = quality;
+      present();
     });
-  };
+  }
   const wrist = (rig: Rig) => rig.wristR.position.clone().lerp(rig.wristL.position, 0.5);
 
   function update(frame: SceneFrame | null) {
@@ -500,6 +558,7 @@ export function createStage(canvas: HTMLCanvasElement, model: Model, live: boole
     // previous subject and the trail immediately on loss of evidence.
     const previous = current;
     current = frame;
+    stalePose = staleTarget = true;
     body.group.visible = !!frame;
     if (!frame) {
       liveTrail = [];
@@ -540,10 +599,16 @@ export function createStage(canvas: HTMLCanvasElement, model: Model, live: boole
       ? movementRig(bind, frame.movement.id, frame.progress)
       : solveRig(bind, frame.pose, forward);
     demoRig = frame.movement ? rig : undefined;
-    body.anatomy?.separate(frame.movement ? frame.separation : 0);
+    const track = !!frame.follow && (typeof frame.follow === "string" || !frame.follow.joint);
+    reference = demoRig;
+    if (mode === "athlete" && frame.movement && frame.follow && model.atlas) {
+      reference = movementRig(model.atlas.bind, frame.movement.id, frame.progress);
+      if (track) body.anatomy?.update(reference, false, 0, true);
+    }
+    body.anatomy?.separate(frame.movement ? frame.separation : 0, frame.area);
     renderer.localClippingEnabled = !!frame.movement && frame.cut !== undefined;
     body.anatomy?.reveal(renderer.localClippingEnabled ? section : null);
-    body.update(rig, frame.layers, !!frame.example, frame.region, mode);
+    body.update(rig, frame.layers, !!frame.example, frame.region, mode, track);
     body.anatomy?.select(frame.selection, frame.study);
     if (body.bell && (frame.selection?.isolated || frame.study?.pairOnly || frame.study?.local))
       body.bell.visible = false;
@@ -596,31 +661,40 @@ export function createStage(canvas: HTMLCanvasElement, model: Model, live: boole
   }
 
   let lastAzimuth: number | undefined, lastElevation: number | undefined;
-  function view(azimuth: number, elevation: number, zoom: number) {
+  let lastPanX = 0,
+    lastPanY = 0;
+  function view(azimuth: number, elevation: number, zoom: number, panX = 0, panY = 0) {
     const width = canvas.clientWidth,
       height = canvas.clientHeight;
     if (!width || !height) return;
     const aspect = width / height;
     if (
       lastAzimuth !== undefined &&
-      (lastAzimuth !== azimuth || lastElevation !== elevation || range !== zoom)
+      (lastAzimuth !== azimuth ||
+        lastElevation !== elevation ||
+        range !== zoom ||
+        lastPanX !== panX ||
+        lastPanY !== panY)
     )
       gesture();
     lastAzimuth = azimuth;
     lastElevation = elevation;
+    lastPanX = panX;
+    lastPanY = panY;
     range = zoom;
     const overhead = current?.movement && ["press", "push"].includes(current.movement.id);
-    const span =
-      (current?.movement
-        ? Math.max(overhead ? 2.48 : 2.03, 1.58 / aspect)
-        : Math.max(live ? 2.13 : 2.08, 2.02 / aspect)) / zoom;
-
-    camera.top = span / 2;
-    camera.bottom = -span / 2;
-    camera.left = (-span * aspect) / 2;
-    camera.right = (span * aspect) / 2;
+    const framing = current?.movement
+      ? studyFraming(!!overhead, width, height)
+      : { x: 0.5, y: 0.5, span: Math.max(live ? 2.13 : 2.08, 2.02 / aspect) };
+    const span = framing.span / zoom;
+    camera.top = span * framing.y;
+    camera.bottom = camera.top - span;
+    camera.left = -span * aspect * framing.x;
+    camera.right = camera.left + span * aspect;
     camera.position.setFromSphericalCoords(5, Math.PI / 2 - elevation, azimuth).add(target);
     camera.lookAt(target);
+    pan.set(panX, panY, 0).applyQuaternion(camera.quaternion);
+    staleTarget = true;
     camera.updateProjectionMatrix();
     render();
   }
@@ -661,6 +735,7 @@ export function createStage(canvas: HTMLCanvasElement, model: Model, live: boole
   }
   return {
     view,
+    present,
     update,
     dispose,
     identify,
@@ -682,12 +757,18 @@ export function createStage(canvas: HTMLCanvasElement, model: Model, live: boole
       });
       return { ...sample, points };
     },
-    project(name: string) {
+    project(name: string, source = false) {
       retarget();
-      body.group.updateMatrixWorld();
-      camera.updateMatrixWorld();
+      updateMatrices();
       const point = body.anatomy?.landmark(name)?.project(camera);
-      return point && { x: (point.x + 1) * 50, y: (1 - point.y) * 50 };
+      const native = source && body.anatomy?.cameraLandmark(name)?.project(camera);
+      return (
+        point && {
+          x: (point.x + 1) * 50,
+          y: (1 - point.y) * 50,
+          origin: native ? { x: (native.x + 1) * 50, y: (1 - native.y) * 50 } : undefined
+        }
+      );
     },
     exportPng() {
       const previous = renderer.shadowMap.enabled;
@@ -706,8 +787,14 @@ export function createStage(canvas: HTMLCanvasElement, model: Model, live: boole
               example: true,
               selection: current.selection,
               study: current.study,
-              closeUp: range > 1.01 && (!!current.selection || !!current.study),
+              closeUp: range > 1.01 || pan.lengthSq() > 0,
               separated: current.separation > 0,
+              separationLabel:
+                "EXPLODE  ·  " +
+                regions[current.area ?? "all"].toUpperCase() +
+                "  ·  " +
+                Math.round(current.separation * 100) +
+                "%",
               cut: current.cut !== undefined
             }
           : current?.sample && current.rep

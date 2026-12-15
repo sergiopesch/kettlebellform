@@ -1,8 +1,45 @@
 import type { AtlasSelection } from "./atlas";
-import { lessons } from "./movements";
+import type { ExplodeRegion } from "./explode";
+import { lessons, stepAt } from "./movements";
+import { specimenKey, type Specimen } from "./studyFocus";
+
 export const views = { Front: 0, "¾": -1.03, Side: -Math.PI / 2, Back: Math.PI };
-export type View = { yaw: number; pitch: number; zoom: number };
+export const regions = {
+  all: "Whole body",
+  shoulders: "Shoulders",
+  arms: "Arms",
+  torso: "Torso",
+  hips: "Hips",
+  legs: "Legs"
+} satisfies Record<ExplodeRegion, string>;
+
+// Follow a material point or the same joint/pair, even when a different
+// layer hides it. A phase focus stays with the pair the user magnified.
+export type FocusTarget =
+  { part: string } | { group: Specimen; left: boolean; phase: number; isolated: boolean };
+export type View = {
+  yaw: number;
+  pitch: number;
+  zoom: number;
+  panX?: number;
+  panY?: number;
+  focus?: FocusTarget;
+};
 export const home: View = { yaw: views["¾"], pitch: 0.11, zoom: 1 };
+
+// Leave room for the title, layer rail and controls on narrow screens
+// without cropping the drawing surface. Touch and projection must use
+// the very same optical centre, including in full screen.
+export function studyFraming(overhead: boolean, width: number, height: number) {
+  const compact = width <= 610 && width < 1.4 * height;
+  const vertical = (overhead ? 2.48 : 2.03) / (compact ? 0.77 : 1);
+  const horizontal = (1.58 * height) / (width * (compact ? 1.03 : 1));
+  return {
+    x: compact ? 0.465 : 0.5,
+    y: compact ? 0.545 : 0.5,
+    span: Math.max(vertical, horizontal)
+  };
+}
 
 export function readStudy(search: string) {
   const params = new URLSearchParams(search);
@@ -14,23 +51,51 @@ export function readStudy(search: string) {
     const value = params.get(key);
     return value?.trim() && Number.isFinite(+value) && +value >= min && +value <= max ? +value : fallback;
   };
+  const layer = params.get("layer");
+  const time = read("at", lessons[index].cover);
+  const part = params.get("part");
+  const area = params.get("area");
+  const region: ExplodeRegion = area && Object.hasOwn(regions, area) ? (area as ExplodeRegion) : "all";
+  const left = params.get("side") === "left";
+  const pairOnly = params.get("pair") === "1";
+  const target = params.get("target") || (params.get("solo") === "1" ? part : null);
+  const view: View = {
+    yaw: read("yaw", home.yaw, -Math.PI, Math.PI),
+    pitch: read("pitch", home.pitch, -0.32, 1.12),
+    zoom: read("zoom", 1, 0.75, part || target ? 48 : 8)
+  };
+  const panX = read("x", 0, -1.5, 1.5);
+  const panY = read("y", 0, -1.5, 1.5);
+  if (panX) view.panX = panX;
+  if (panY) view.panY = panY;
+  const group = params.get("group");
+  const track = params.get("follow") || (layer === "dissect" && view.zoom > 1.3 ? group : null);
+  if (target) view.focus = { part: target };
+  else if (track && specimenKey(track) === track && !params.has("free")) {
+    const movement = lessons[index];
+    const phase = movement.steps.findIndex((step) => step === stepAt(movement, time));
+    view.focus = {
+      group: track,
+      left: params.get("mirror") === "1" || left,
+      phase: Math.floor(read("phase", phase, 0, 3)),
+      isolated: params.get("tight") === "1" || pairOnly
+    };
+  }
+  const pair = view.focus && "group" in view.focus ? view.focus : undefined;
   return {
     index,
-    layer: params.get("layer"),
-    time: read("at", lessons[index].cover),
+    layer,
+    time,
     cut: read("cut", 0.5),
     spread: read("spread", 0.67),
-    view: {
-      yaw: read("yaw", home.yaw, -Math.PI, Math.PI),
-      pitch: read("pitch", home.pitch, -0.32, 1.12),
-      zoom: read("zoom", 1, 0.75, params.has("part") ? 48 : params.get("layer") === "dissect" ? 8 : 1.8)
-    },
-    part: params.get("part"),
+    region,
+    view,
+    part,
     isolated: params.get("solo") === "1",
     hideBones: params.get("bones") === "0" && params.get("solo") === "1",
-    left: params.get("side") === "left",
-    specimen: params.get("group"),
-    pairOnly: params.get("pair") === "1",
+    left: left || !!pair?.left,
+    specimen: group ?? pair?.group ?? null,
+    pairOnly: pairOnly || !!pair?.isolated,
     trail: params.get("path") === "1",
     pins: params.get("labels") !== "0"
   };
@@ -47,6 +112,7 @@ export function studyLink(
     time: number;
     cut: number;
     spread: number;
+    region?: ExplodeRegion;
     view: View;
     selection: AtlasSelection | null;
     trail: boolean;
@@ -65,11 +131,24 @@ export function studyLink(
   }
   if (state.layer === "dissect" && state.pairOnly) p.set("pair", "1");
   if (state.layer === "peel" && state.cut !== 0.5) p.set("cut", round(state.cut));
-  if (state.layer === "explode" && state.spread !== 0.67) p.set("spread", round(state.spread));
-  const { yaw, pitch, zoom } = state.view;
+  if (state.layer === "explode") {
+    if (state.spread !== 0.67) p.set("spread", round(state.spread));
+    if (state.region && state.region !== "all") p.set("area", state.region);
+  }
+  const { yaw, pitch, zoom, panX, panY, focus } = state.view;
   if (yaw !== home.yaw) p.set("yaw", String(Math.atan2(Math.sin(yaw), Math.cos(yaw))));
   if (pitch !== home.pitch) p.set("pitch", round(pitch));
   if (zoom !== 1) p.set("zoom", round(zoom));
+  if (panX) p.set("x", round(panX));
+  if (panY) p.set("y", round(panY));
+  if (focus && "part" in focus) {
+    if (focus.part !== state.selection?.name || !state.selection.isolated) p.set("target", focus.part);
+  } else if (focus) {
+    p.set("follow", focus.group);
+    if (focus.group === "phase") p.set("phase", String(focus.phase));
+    if (focus.left && !p.has("side")) p.set("mirror", "1");
+    if (focus.isolated && !p.has("pair")) p.set("tight", "1");
+  } else if (state.layer === "dissect" && zoom > 1.3 && p.has("group")) p.set("free", "1");
   if (state.selection) {
     p.set("part", state.selection.name);
     if (state.selection.isolated) p.set("solo", "1");

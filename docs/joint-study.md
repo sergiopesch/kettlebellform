@@ -128,6 +128,8 @@ Adductor magnus shows less displacement in the smaller patches but more when the
 
 ### Motion between poses
 
+These continuity measurements describe the timing in [61d5375](https://github.com/sergiopesch/kettlebellform/commit/61d53750beebed6b951b420db66991d0a0b322af). With the [revised timing](movement-lab.md#motion-through-holds-and-reversals), the 120-interval push press peak edge-length change is 9.55 mm. The other rounded entries in the table below were unchanged.
+
 The [motion audit](../scripts/measure-continuity.mjs) tracks 39,726 vertex samples within 80 mm of the shoulders, elbows, hips and knees at rest. Each point is expressed in the moving joint frame with the proximal segment rotation removed. At 120 intervals per cycle, every sampled loop returned to its initial state. The largest frame-to-frame step rose from 12.95 to 13.23 mm. The largest edge-length change rose from 5.27 to 9.53 mm.
 
 The largest sampled change in velocity occurs at the right medial triceps during the push press. The second difference measures how far two consecutive displacement vectors differ. Its peak rose from 2.51 to 5.79 mm across the library. We resampled that lift to check for a jump.

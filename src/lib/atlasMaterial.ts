@@ -107,17 +107,31 @@ export function tissueMaterial(
     shader.vertexShader =
       varyings +
       "attribute vec3 tissue; attribute float structure;\n" +
-      shader.vertexShader.replace(
-        "#include <begin_vertex>",
-        `#include <begin_vertex>
-        surface = vec4(tissue.x / 255.0, tissue.y, tissue.z / 255.0, structure);
-        ${
-          bone
-            ? `transverse = position.xz + position.y * vec2(.85,-.51);
-                    grainPlane = position.yz + position.x * vec2(-.53,.68);`
-            : "transverse = uv;"
-        }`
-      );
+      shader.vertexShader
+        // Both surface streams store exactly two influences. Avoid the two
+        // unused matrix texture lookups, and a third on rigid vertices.
+        // The stock skinning chunks still transform normals and positions.
+        .replace(
+          "#include <skinbase_vertex>",
+          `#ifdef USE_SKINNING
+            mat4 boneMatX = getBoneMatrix(skinIndex.x);
+            mat4 boneMatY = mat4(0.);
+            if (skinWeight.y > 0.) boneMatY = getBoneMatrix(skinIndex.y);
+            const mat4 boneMatZ = mat4(0.);
+            const mat4 boneMatW = mat4(0.);
+          #endif`
+        )
+        .replace(
+          "#include <begin_vertex>",
+          `#include <begin_vertex>
+          surface = vec4(tissue.x / 255.0, tissue.y, tissue.z / 255.0, structure);
+          ${
+            bone
+              ? `transverse = position.xz + position.y * vec2(.85,-.51);
+                grainPlane = position.yz + position.x * vec2(-.53,.68);`
+              : "transverse = uv;"
+          }`
+        );
     shader.fragmentShader =
       varyings +
       `uniform float region; uniform float selected; uniform float secondary;

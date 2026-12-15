@@ -72,7 +72,7 @@ export function decodeFields(
 // makes q and -q identical. A narrow, smooth fade at zero separates the
 // exact bind pose from broader interpolation between muscle shapes.
 // Legacy fields instead subtract an identity kernel at the full width.
-function evaluator(field: Field) {
+function evaluator(field: Field, bind: Float32Array) {
   const { parent, child, targets, inverse, width, indices, deltas, count, step } = field;
   const rotations = targets.map((q) => new Quaternion(...q));
   const { onset } = field;
@@ -83,30 +83,21 @@ function evaluator(field: Field) {
   const weights = new Float64Array(targets.length);
   const previous = new Quaternion(0, 0, 0, 0),
     relative = new Quaternion();
-  const basis = new Float32Array(3 * count);
-  function reset(position: Float32Array) {
-    for (let i = 0; i < count; i++) {
-      const v = indices[i] * 3;
-      for (let axis = 0; axis < 3; axis++) basis[i * 3 + axis] = position[v + axis];
+  function apply(position: Float32Array, rig: Rig) {
+    relative.copy(rig[parent].rotation).invert().multiply(rig[child].rotation).normalize();
+    if (Math.abs(previous.dot(relative)) >= 1 - 1e-13) return false;
+    previous.copy(relative);
+    const d = Math.min(0, relative.w ** 2 - 1);
+    const origin = onset ? -Math.expm1(d / onset) : Math.exp(d / width);
+    for (let i = 0; i < kernel.length; i++) {
+      const dot = relative.dot(rotations[i]);
+      const basisValue = Math.exp((dot * dot - 1) / width);
+      kernel[i] = onset ? basisValue * origin * rest[i] : basisValue - origin * rest[i];
     }
-  }
-  function apply(position: Float32Array, rig?: Rig) {
-    if (rig) {
-      relative.copy(rig[parent].rotation).invert().multiply(rig[child].rotation).normalize();
-      if (Math.abs(previous.dot(relative)) >= 1 - 1e-13) return false;
-      previous.copy(relative);
-      const d = Math.min(0, relative.w ** 2 - 1);
-      const origin = onset ? -Math.expm1(d / onset) : Math.exp(d / width);
-      for (let i = 0; i < kernel.length; i++) {
-        const dot = relative.dot(rotations[i]);
-        const basisValue = Math.exp((dot * dot - 1) / width);
-        kernel[i] = onset ? basisValue * origin * rest[i] : basisValue - origin * rest[i];
-      }
-      for (let i = 0; i < weights.length; i++) {
-        let total = 0;
-        for (let k = 0; k < kernel.length; k++) total += inverse[i][k] * kernel[k];
-        weights[i] = total * step;
-      }
+    for (let i = 0; i < weights.length; i++) {
+      let total = 0;
+      for (let k = 0; k < kernel.length; k++) total += inverse[i][k] * kernel[k];
+      weights[i] = total * step;
     }
     const stride = 3 * count;
     for (let i = 0; i < count; i++) {
@@ -122,13 +113,13 @@ function evaluator(field: Field) {
       }
       // Bound extrapolation for poses outside the lesson library.
       const scale = Math.min(field.scales?.[i] ?? 1, 0.05 / Math.sqrt(x * x + y * y + z * z));
-      position[v] = basis[local] + x * scale;
-      position[v + 1] = basis[local + 1] + y * scale;
-      position[v + 2] = basis[local + 2] + z * scale;
+      position[v] = bind[v] + x * scale;
+      position[v + 1] = bind[v + 1] + y * scale;
+      position[v + 2] = bind[v + 2] + z * scale;
     }
     return true;
   }
-  return { apply, reset, parts: field.parts };
+  return { apply, parts: field.parts };
 }
 
 export function poseCorrectives(
@@ -142,24 +133,7 @@ export function poseCorrectives(
   const data = position.array as Float32Array;
   const normal = geometry.getAttribute("normal") as BufferAttribute;
   if (refreshNormals) normal.setUsage(DynamicDrawUsage);
-  const solvers = fields.map(evaluator);
-  for (const solver of solvers) solver.reset(rest);
-
-  let fullUpload = false;
-  position.onUpload(() => {
-    fullUpload = false;
-  });
-  // Explode changes the basis by a translation per part. Restore the current
-  // shape immediately, even if animation is paused. Normals are unchanged.
-  function rebase() {
-    fullUpload = true;
-    for (const solver of solvers) {
-      solver.reset(data);
-      solver.apply(data);
-    }
-    position.clearUpdateRanges();
-    position.needsUpdate = true;
-  }
+  const solvers = fields.map((field) => evaluator(field, rest));
   function update(rig: Rig) {
     let changed = false;
     for (const solver of solvers) {
@@ -171,13 +145,11 @@ export function poseCorrectives(
     // A surface may be updated repeatedly before WebGL draws it. Mark all
     // corrected ranges so a second update can't discard a pending upload.
     for (const attr of refreshNormals ? [position, normal] : [position]) {
-      const full = attr === position && fullUpload;
       attr.clearUpdateRanges();
-      if (!full)
-        for (const solver of solvers)
-          for (const part of solver.parts) attr.addUpdateRange(3 * part.firstVertex, 3 * part.vertices);
+      for (const solver of solvers)
+        for (const part of solver.parts) attr.addUpdateRange(3 * part.firstVertex, 3 * part.vertices);
       attr.needsUpdate = true;
     }
   }
-  return { update, rebase };
+  return { update };
 }

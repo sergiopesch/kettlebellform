@@ -53,7 +53,6 @@
 .timeline,
 .cue-line,
 .phase-buttons,
-.model-pin button,
 .pick-card button {
   display: flex;
   align-items: center;
@@ -384,8 +383,7 @@
   padding: 5px;
   gap: 3px;
 }
-.layers button,
-.layers label {
+.layers button {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -406,11 +404,6 @@
   background: #c1fa551a;
   color: var(--accent);
   box-shadow: inset 0 0 0 1px #c1fa553f;
-}
-.layers input {
-  width: 56px;
-  accent-color: var(--accent);
-  cursor: pointer;
 }
 .view-toolbar,
 .zoom-tools {
@@ -446,81 +439,6 @@
 .view-toolbar button[aria-pressed="true"],
 .zoom-tools button[aria-pressed="true"] {
   background: #ffffff0f;
-  color: var(--accent);
-}
-.model-pin {
-  width: 24px;
-  height: 24px;
-  transform: translate(-50%, -50%);
-  position: absolute;
-  z-index: 1;
-  color: var(--accent);
-  --dir: 1;
-  --len: clamp(38px, 7cqw, 123px);
-  --rise: 36px;
-}
-.model-pin[hidden] {
-  display: none;
-}
-.model-pin i {
-  position: absolute;
-  height: 9px;
-  width: 9px;
-  left: 7.5px;
-  top: 7.5px;
-  border-radius: 50%;
-  background: var(--accent);
-  box-shadow:
-    0 0 0 4px #c1fa553d,
-    0 0 0 1px #222c1b;
-}
-.model-pin:before {
-  content: "";
-  position: absolute;
-  left: 12px;
-  top: 12px;
-  height: 1px;
-  transform-origin: left center;
-  background: #d9ff96c2;
-  width: calc(var(--rise) * 1.414);
-  transform: rotate(-45deg);
-}
-.model-pin button {
-  position: absolute;
-  min-height: 28px;
-  font-size: clamp(12px, 1.15cqw, 16px);
-  color: #eff4ee;
-  letter-spacing: 0.01em;
-  font-weight: 550;
-  white-space: nowrap;
-  text-shadow: 0 1px 4px #000;
-  gap: 9px;
-  top: calc(12px - var(--rise));
-  transform: translateY(-50%);
-  left: calc(12px + var(--rise));
-}
-.model-pin button:before {
-  content: "";
-  width: var(--len);
-  background: #d9ff96c2;
-  height: 1px;
-}
-.model-pin.low:before {
-  transform: rotate(45deg);
-}
-.model-pin.low button {
-  top: calc(12px + var(--rise));
-}
-.model-pin.pin-0:before {
-  transform: rotate(135deg);
-}
-.pin-0 button {
-  right: calc(12px + var(--rise));
-  left: auto;
-  flex-direction: row-reverse;
-  top: calc(12px + var(--rise));
-}
-.model-pin:hover button {
   color: var(--accent);
 }
 .pick-card {
@@ -656,9 +574,12 @@
   appearance: none;
   accent-color: var(--accent);
   border-radius: 9px;
-  height: 4px;
+  height: 24px;
+  background-size: 100% 4px;
+  background-repeat: no-repeat;
+  background-position: center;
   cursor: pointer;
-  margin: 10px 0 4px;
+  margin: 0 0 -10px;
   outline-offset: 6px;
 }
 .scrubber input::-webkit-slider-thumb {
@@ -745,15 +666,8 @@
   .layers {
     width: 65px;
   }
-  .layers label {
-    width: 53px;
-  }
   .layers button {
     font-size: 10px;
-  }
-  .model-pin {
-    --len: 3.5cqw;
-    --rise: 24px;
   }
   .timeline {
     gap: 6px;
@@ -878,12 +792,6 @@
     font-size: 0;
     gap: 0;
   }
-  .movement-stage :is(canvas, .joint-guide, .peel, .pin-field) {
-    top: 16%;
-    left: -5%;
-    height: 77%;
-    width: 103%;
-  }
   .cover-fallback {
     inset: 21% 10% 15% 4%;
   }
@@ -903,44 +811,9 @@
     width: 18px;
     height: 18px;
   }
-  .layers label {
-    width: 44px;
-    height: 40px;
-    font-size: 9px;
-  }
-  .layers input {
-    width: 42px;
-  }
   .pin-field {
     container-type: inline-size;
   }
-  .model-pin {
-    --len: 12px;
-    --rise: 20px;
-  }
-  .model-pin button {
-    font-size: 10px;
-    gap: 4px;
-    background: #0e1214a3;
-    border-radius: 5px;
-    padding: 4px;
-  }
-  .model-pin button:before {
-    display: none;
-  }
-  .model-pin.pin-1 button {
-    translate: min(0px, calc(100cqw - 56px - var(--anchor) - var(--rise) - 100%)) 0;
-    top: calc(12px - var(--rise));
-    left: calc(12px + var(--rise));
-  }
-  .model-pin.low:before {
-    transform: rotate(-45deg);
-  }
-  .model-pin.pin-0 button {
-    right: calc(12px + var(--rise));
-    translate: max(0px, calc(100% + var(--rise) + 5cqw + 5px - var(--anchor))) 0;
-  }
-
   .view-toolbar,
   .zoom-tools {
     bottom: 8px;
@@ -1040,10 +913,6 @@
   .pick-card > div svg {
     width: 15px;
   }
-  .movement-stage.has-selection :is(canvas, .peel) {
-    top: 10%;
-    height: 62%;
-  }
 }
 .movement-stage .joint-guide {
   pointer-events: none;
@@ -1122,17 +991,19 @@
   margin: 0;
   transform: translateY(-50%);
   appearance: none;
-  pointer-events: auto;
+  pointer-events: none;
   cursor: ew-resize;
   background: transparent;
   opacity: 0;
 }
 .peel input::-webkit-slider-thumb {
   appearance: none;
+  pointer-events: auto;
   width: 36px;
   height: 42px;
 }
 .peel input::-moz-range-thumb {
+  pointer-events: auto;
   width: 36px;
   height: 42px;
   border: none;
@@ -1185,9 +1056,6 @@
   .layers button {
     height: 36px;
     gap: 1px;
-  }
-  .layers label {
-    height: 34px;
   }
   .layers {
     top: 54%;
@@ -1614,21 +1482,6 @@
 .movement-stage.dissecting .pin-1 {
   --accent: #72d4ff;
 }
-.dissecting .model-pin i {
-  box-shadow:
-    0 0 0 4px color-mix(in srgb, var(--accent) 25%, transparent),
-    0 0 0 1px #222c1b;
-}
-.dissecting .model-pin :is(i, button)::before,
-.dissecting .model-pin::before {
-  background: var(--accent);
-}
-.dissecting .model-pin button {
-  color: var(--accent);
-  text-shadow:
-    0 1px 4px #010202,
-    0 0 8px #010202;
-}
 .title-actions .specimen-picker {
   color: var(--accent);
   background: #101416f5;
@@ -1812,4 +1665,330 @@
   .pair-key button {
     padding: 8px 5px;
   }
+}
+
+/* Hold the stage dimensions through layer and phase changes, including
+   a two-line anatomy cue or a structure card on a phone. */
+.transport .cue-line {
+  height: 2.9em;
+  line-height: 1.38;
+  align-items: center;
+}
+.cue-line > span {
+  max-height: 100%;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+.cue-line > button {
+  flex-shrink: 0;
+}
+@container (max-width: 610px) {
+  .transport .cue-line {
+    font-size: 11.5px;
+    min-height: 46px;
+    line-height: 1.3;
+  }
+  .cue-line strong {
+    margin-top: 0;
+  }
+  .movement-stage .view-toolbar button,
+  .movement-stage .zoom-tools button {
+    min-width: clamp(29px, 8.8cqw, 38px);
+    height: 34px;
+  }
+}
+
+/* Separation controls share the title row. Neither the rail nor the
+   canvas moves when this panel mounts. */
+.spread-panel {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  height: 38px;
+  padding: 2px 3px 2px 0;
+  background: #101517f2;
+  border: 1px solid #def4e327;
+  border-radius: 10px;
+  color: #eff4ed;
+  box-shadow: 0 4px 16px #05090a1f;
+  gap: 9px;
+}
+.spread-area {
+  display: flex;
+  align-items: center;
+  position: relative;
+  color: var(--accent);
+}
+.spread-area select {
+  appearance: none;
+  height: 34px;
+  border: 0;
+  border-radius: 7px;
+  padding: 0 28px 0 11px;
+  background: transparent;
+  color: inherit;
+  font: 570 12px Inter, sans-serif;
+}
+.spread-area option {
+  background: #15191c;
+  color: #f4f8f9;
+}
+.spread-area svg {
+  position: absolute;
+  right: 8px;
+  pointer-events: none;
+}
+.spread-panel input {
+  margin: 0;
+  height: 34px;
+  width: clamp(90px, 10cqw, 158px);
+  background: transparent no-repeat center/100% 4px;
+  appearance: none;
+  accent-color: var(--accent);
+  cursor: ew-resize;
+  touch-action: none;
+}
+.spread-panel input::-webkit-slider-thumb {
+  appearance: none;
+  border: 2px solid var(--accent);
+  box-shadow: 0 0 0 2px #10151788;
+  height: 14px;
+  width: 14px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.spread-panel input::-moz-range-thumb {
+  border: none;
+  height: 14px;
+  width: 14px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.spread-panel > span {
+  min-width: 34px;
+  text-align: right;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: #e1e9e8;
+}
+.movement-title .spread-panel button {
+  width: 31px;
+  height: 30px;
+  justify-content: center;
+  border-radius: 6px;
+  background: #ffffff0d;
+}
+.movement-title .spread-panel button svg {
+  width: 17px;
+}
+@container (min-width: 721px) {
+  .exploding .title-actions {
+    align-items: start;
+    flex-direction: column;
+    gap: 12px;
+  }
+}
+@container (max-width: 950px) {
+  .spread-panel { gap: 6px; }
+  .spread-panel input { width: 86px; }
+  .spread-area select { font-size: 11px; padding-left: 8px; padding-right: 22px; }
+  .spread-area svg { right: 5px; }
+}
+@container (max-width: 720px) {
+  .exploding .title-actions { gap: 9px; }
+  .exploding .title-actions .sequence-open {
+    font-size: 0;
+    gap: 0;
+    min-width: 29px;
+    justify-content: center;
+    border-radius: 8px;
+    border: 1px solid var(--edge);
+    height: 33px;
+    background: #111518da;
+  }
+  .exploding .title-actions .sequence-open svg { width: 16px; }
+  .exploding .movement-title h1 { margin-bottom: 6px; }
+  .spread-panel {
+    height: 34px;
+    gap: 5px;
+  }
+  .spread-panel input { width: clamp(68px, calc(100cqw - 254px), 142px); }
+  .spread-panel > span { min-width: 31px; font-size: 10.5px; }
+  .movement-title .spread-panel button { height: 27px; width: 28px; }
+}
+@container (max-width: 610px) {
+  .exploding .bend-graph {
+    top: 48px;
+    right: 12px;
+    bottom: auto;
+    display: flex;
+    gap: 6px;
+    align-items: center;
+  }
+  .exploding .bend-graph svg { display: none; }
+}
+@container (max-width: 359px) {
+  .exploding .bend-graph { display: none; }
+}
+
+/* A hollow marker stays on the unseparated muscle as the solid pin travels. */
+.pin-field .model-pin {
+  --pin: var(--accent);
+  pointer-events: none;
+}
+.model-pin:nth-child(2) {
+  --pin: #72d4ff;
+}
+.dissecting .model-pin button { color: var(--pin); }
+.model-pin svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  fill: var(--pin);
+  stroke: var(--pin);
+
+}
+.model-pin svg > line {
+  stroke-opacity: 0.73;
+}
+.model-pin svg > circle {
+  stroke: #152021;
+  stroke-width: 1.3;
+}
+.model-pin g {
+  stroke-width: 1.4;
+  fill: #101517e6;
+}
+.model-pin g line {
+  stroke-dasharray: 3 3;
+}
+.model-pin button {
+  position: absolute;
+  left: var(--end-x);
+  top: var(--end-y);
+  transform: translateY(-50%);
+  color: #f1f5f6;
+  background: #0e1416da;
+  font-size: clamp(11.5px, 1.15cqw, 15px);
+  max-width: 23cqw;
+  font-weight: 550;
+  min-height: 34px;
+  padding: 6px 10px;
+  border: 1px solid #ffffff1a;
+  border-radius: 8px;
+}
+.model-pin:first-child button,
+.model-pin.stacked button {
+  transform: translate(-100%, -50%);
+}
+.model-pin button:is(:hover, :focus-visible) {
+  color: var(--pin);
+  border-color: var(--pin);
+}
+.movement-stage.exploding .title-actions {
+  display: flex;
+}
+@container (max-width: 850px) {
+  .model-pin button {
+    font-size: 11px;
+    max-width: 19cqw;
+    padding: 4px 6px;
+    line-height: 1.2;
+    min-height: 31px;
+  }
+}
+@container (max-width: 610px) {
+  .model-pin button {
+    font-size: 10px;
+    max-width: min(20cqw, 105px);
+    padding: 4px;
+    min-height: 29px;
+    overflow-wrap: anywhere;
+  }
+}
+@container (min-width: 611px) and (max-width: 950px) {
+  .exploding .movement-title h1 {
+    max-width: 9.8em;
+    font-size: 5cqw;
+    margin-block: 10px;
+  }
+  .exploding .title-actions {
+    margin-top: 0;
+  }
+}
+@media (max-height: 750px) {
+  @container (max-width: 610px) {
+    .exploding .spread-panel input { width: clamp(54px, calc(100cqw - 268px), 142px); }
+    .exploding .spread-panel > span { display: none; }
+    .exploding .title-actions { gap: 5px; }
+  }
+}
+
+/* Keep the pose, layer picker and transport together on a sideways phone. */
+@media (min-width: 550px) and (max-height: 560px) and (orientation: landscape) {
+  .movement-app {
+    min-height: 320px;
+    grid-template-rows: 42px minmax(0, 1fr);
+  }
+  .movement-header { display: flex; padding: 0 10px; }
+  .movement-header .movement-brand { font-size: 22px; }
+  .movement-brand svg { width: 24px; }
+  .movement-header nav { gap: 12px; }
+  .movement-header nav a { font-size: 11px; gap: 4px; }
+  .movement-app .record-action { height: 32px; font-size: 11px; padding: 0 8px; }
+  .movement-grid { grid-template-columns: minmax(0, 1fr); }
+  .library, .move-meta, .movement-app .bend-graph, .view-toolbar > svg, .phase-buttons img,
+  .timeline output, .cue-line button span, .spread-panel > span { display: none; }
+  .movement-stage .movement-title { top: 4px; left: 10px; }
+  .movement-title .choose-exercise {
+    display: flex;
+    color: var(--accent);
+    height: 27px;
+    min-height: 0;
+    font-size: 11px;
+  }
+  .movement-stage .movement-title h1 {
+    max-width: none;
+    font-size: clamp(18px, 3.25cqw, 29px);
+    margin: 0 0 5px;
+  }
+  .movement-stage .movement-title .title-actions { flex-direction: row; margin: 0; gap: 6px; }
+  .movement-title .title-actions .sequence-open {
+    font-size: 0;
+    gap: 0;
+    padding: 6px;
+    height: 32px;
+  }
+  .spread-panel { height: 32px; gap: 4px; }
+  .exploding .spread-panel input { width: clamp(55px, 10cqw, 114px); }
+  .movement-title .spread-panel button { height: 26px; }
+  .movement-stage .stage-tools { top: 6px; right: 8px; gap: 4px; }
+  .movement-stage .stage-tools > button { height: 32px; min-height: 32px; min-width: 36px; padding: 0 8px; }
+  .stage-tools .atlas-trigger { font-size: 0; gap: 0; }
+  .movement-stage .layers {
+    top: 50%;
+    grid-template-columns: repeat(3, 1fr);
+    width: 173px;
+    padding: 3px;
+    right: 8px;
+  }
+  .movement-stage .layers button { height: clamp(41px, 11dvh, 58px); font-size: 10px; gap: 3px; }
+  .movement-stage :is(.view-toolbar, .zoom-tools) { bottom: 6px; padding: 2px; gap: 1px; }
+  .movement-stage :is(.view-toolbar, .zoom-tools) button { min-width: 33px; height: 32px; padding: 0 5px; }
+  .view-toolbar { left: 10px; }
+  .zoom-tools { right: 8px; }
+  .pair-key { bottom: 5px; }
+  @container (max-width: 680px) {
+    .pair-key { bottom: 46px; }
+  }
+  .pair-key button { padding: 6px 4px; font-size: 10px; }
+  .pair-key .isolate-pair span { display: none; }
+  .transport { padding: 0 10px 4px; }
+  .transport .cue-line { font-size: 11px; min-height: 0; height: 30px; margin: 0; gap: 7px; }
+  .timeline { display: flex; gap: 4px; }
+  .timeline .motion-play { width: 36px; height: 36px; }
+  .scrubber { margin: 0 8px; }
+  .phase-buttons button { font-size: 10.5px; height: 26px; padding: 0; }
+  .model-pin button { font-size: 10.5px; min-height: 29px; }
 }

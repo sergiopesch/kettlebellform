@@ -1,5 +1,6 @@
 import { decodeFields, poseCorrectives, type PoseField } from "./poseCorrectives";
 import * as T from "three";
+import { MuscleMesh, type ExplodeRegion } from "./explode";
 import { specimenZoom, tissueWindow } from "./dissection";
 import type { Dissection } from "./studyFocus";
 import { atlasJoints } from "./atlasJoints";
@@ -289,7 +290,10 @@ export function createAtlas(atlas: Atlas, ghost: boolean) {
     }
     if (ghost && kind === "muscles" && atlas.rest)
       view.setAttribute("position", new T.BufferAttribute(atlas.rest.slice(), 3));
-    const mesh = new T.SkinnedMesh(view, material);
+    const mesh =
+      kind === "muscles"
+        ? new MuscleMesh(view, material, atlas.names, bounds, atlas.joints, bones)
+        : new T.SkinnedMesh(view, material);
     mesh.bind(skeleton);
     mesh.castShadow = mesh.receiveShadow = !ghost;
     mesh.frustumCulled = false;
@@ -302,6 +306,7 @@ export function createAtlas(atlas: Atlas, ghost: boolean) {
   type Part = (typeof surfaces)[number]["bounds"][number];
   const muscles = surfaces.find((s) => s.kind === "muscles")!;
   const tissue = muscles.source;
+  const muscleMesh = muscles.mesh as MuscleMesh;
   const correctives = atlas.rest
     ? poseCorrectives(
         tissue,
@@ -358,7 +363,7 @@ export function createAtlas(atlas: Atlas, ghost: boolean) {
       vertex = part.firstVertex;
     // Pick the same material point no matter which phase is viewed first.
     const vertices = mesh.geometry.getAttribute("position");
-    const rest = mesh === muscles.mesh && !separation ? atlas.rest : undefined;
+    const rest = mesh === muscleMesh ? atlas.rest : undefined;
     for (let i = vertex; i < part.firstVertex + part.vertices; i++) {
       if (rest) point.fromArray(rest, 3 * i);
       else point.fromBufferAttribute(vertices, i);
@@ -379,74 +384,29 @@ export function createAtlas(atlas: Atlas, ghost: boolean) {
     }
   }
 
-  // Spread intact muscle meshes away from their nearest skeletal segment.
-  // Work in bind space so skinning, ray picking and the 4K exporter agree.
-  function prepareSpread() {
-    const { mesh, all: bounds } = muscles;
-    const pos = mesh.geometry.getAttribute("position") as T.BufferAttribute;
-    const original = atlas.rest ?? pos.array.slice();
-    const b = atlas.bind;
-    const axes = [new T.Line3(b.hips, b.head)];
-    for (const side of ["L", "R"] as const) {
-      axes.push(
-        new T.Line3(b[`shoulder${side}`], b[`elbow${side}`]),
-        new T.Line3(b[`elbow${side}`], b[`wrist${side}`]),
-        new T.Line3(b[`hip${side}`], b[`knee${side}`]),
-        new T.Line3(b[`knee${side}`], b[`ankle${side}`])
-      );
+  // Layer changes may hide the structure. Keep following the same posed
+  // material point, independent of selection, visibility and separation.
+  function cameraLandmark(name: string) {
+    const id = atlas.names.indexOf(name);
+    for (const { mesh, all } of surfaces) {
+      const part = all.find((p) => p.id === id);
+      if (!part) continue;
+      const vertex = centreVertex(mesh, part);
+      return mesh === muscleMesh
+        ? muscleMesh.nativePosition(vertex, new T.Vector3())
+        : mesh.getVertexPosition(vertex, new T.Vector3());
     }
-    const parts = bounds.map((part) => {
-      const center = part.box.getCenter(new T.Vector3());
-      const near = new T.Vector3(),
-        axisPoint = new T.Vector3();
-      let min = Infinity;
-      for (const axis of axes) {
-        axis.closestPointToPoint(center, true, near);
-        if (near.distanceToSquared(center) < min) {
-          min = near.distanceToSquared(center);
-          axisPoint.copy(near);
-        }
-      }
-      const dir = center.clone().sub(axisPoint).normalize();
-      // Fan limbs outwards and keep the face, fingers and feet together.
-      dir.x += Math.sign(center.x) * 0.78;
-      dir.y *= 0.3;
-      const size = part.box.getSize(new T.Vector3()).length();
-      const amplitude = Math.min(0.24, 0.035 + size * 0.57) * (center.y > 1.44 || center.y < 0.15 ? 0.24 : 1);
-      return { part, box: part.box.clone(), offset: dir.multiplyScalar(amplitude) };
-    });
-    return (amount: number) => {
-      const shift = new T.Vector3();
-      for (const { part, box, offset } of parts) {
-        shift.copy(offset).multiplyScalar(amount);
-        part.box.copy(box).translate(shift);
-        for (let i = part.firstVertex; i < part.firstVertex + part.vertices; i++) {
-          pos.setXYZ(
-            i,
-            original[3 * i] + shift.x,
-            original[3 * i + 1] + shift.y,
-            original[3 * i + 2] + shift.z
-          );
-        }
-      }
-      pos.needsUpdate = true;
-    };
   }
-  let spread: ReturnType<typeof prepareSpread> | undefined;
-  let separation = 0;
-  function separate(amount: number) {
-    if (ghost || amount === separation) return;
-    spread ??= prepareSpread();
-    spread(amount);
-    correctives?.rebase();
-    separation = amount;
+  function separate(amount: number, area?: ExplodeRegion) {
+    muscleMesh.separate(amount, area);
   }
 
-  function update(rig: Rig, muscles: boolean, focus: number) {
+  function update(rig: Rig, muscles: boolean, focus: number, trackMuscle = false) {
     region.value = focus;
     eyes.visible = muscles;
     atlas.skinning.update(rig, bones);
-    if (muscles) correctives?.update(rig);
+    muscleMesh.poseOffsets();
+    if (muscles || trackMuscle) correctives?.update(rig);
     for (const { mesh, kind } of surfaces)
       mesh.visible = muscles ? !ghost || kind === "muscles" : kind === "bones";
   }
@@ -536,6 +496,9 @@ export function createAtlas(atlas: Atlas, ghost: boolean) {
       new T.Matrix4().multiplyMatrices(bone.matrixWorld, skeleton.boneInverses[i])
     );
     const { ray, near, far } = raycaster;
+    const shift = new T.Vector3();
+    const linear = new T.Matrix3().setFromMatrix4(muscleMesh.matrixWorld);
+    const worldShift = (id: number) => muscleMesh.offset(id, shift).applyMatrix3(linear);
     const box = new T.Box3(),
       working = new T.Box3();
     const point = new T.Vector3(),
@@ -566,6 +529,7 @@ export function createAtlas(atlas: Atlas, ghost: boolean) {
         for (const id of part.joints) box.union(working.copy(part.box).applyMatrix4(transforms[id]));
         // Each rigid transform preserves the 50 mm pose offset bound.
         if (atlas.affected.has(part.id)) box.expandByScalar(0.05);
+        if (mesh === muscleMesh) box.translate(worldShift(part.id));
         if (!ray.intersectBox(box, point)) continue;
         const distance = box.containsPoint(ray.origin) ? 0 : ray.origin.distanceTo(point);
         if (distance <= nearest) candidates.push({ mesh, part, distance });
@@ -579,6 +543,7 @@ export function createAtlas(atlas: Atlas, ghost: boolean) {
       if (distance > nearest) break;
       const { position, skinIndex, skinWeight } = mesh.geometry.attributes;
       const { firstVertex, vertices, start, count, id } = part;
+      if (mesh === muscleMesh) worldShift(id);
       // Only the first two skin weights are populated by the atlas builder.
       for (let i = 0; i < vertices; i++) {
         const v = firstVertex + i;
@@ -588,6 +553,7 @@ export function createAtlas(atlas: Atlas, ghost: boolean) {
         if (t) blended.copy(target).applyMatrix4(transforms[skinIndex.getY(v)]);
         target.applyMatrix4(transforms[skinIndex.getX(v)]);
         if (t) target.lerp(blended, t);
+        if (mesh === muscleMesh) target.add(shift);
       }
       const indices = mesh.geometry.index!.array;
       for (let i = start; i < start + count; i += 3) {
@@ -635,5 +601,5 @@ export function createAtlas(atlas: Atlas, ghost: boolean) {
     group.updateMatrixWorld();
     return picked.mesh.getVertexPosition(picked.vertex, new T.Vector3());
   }
-  return { group, update, identify, clear, anchor, select, landmark, separate, reveal, zoomFor };
+  return { group, update, identify, clear, anchor, select, landmark, cameraLandmark, separate, reveal, zoomFor };
 }

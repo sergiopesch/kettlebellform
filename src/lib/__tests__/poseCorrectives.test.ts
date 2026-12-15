@@ -70,8 +70,14 @@ it("keeps comparison, scrubbing and exploded geometry independent, with no accum
   const compare = muscle(ghost.group).geometry.attributes.position.array;
   expect(compare.some((v, i) => Math.abs(v - p[i]) > 0.005)).toBe(true);
   const saved = compare.slice();
+  primary.group.updateMatrixWorld();
+  const glute = "Gluteus maximus muscle · Right";
+  const before = primary.landmark(glute)!;
+  const revision = (position as BufferAttribute).version;
   primary.separate(0.8);
-  expect(position.array.some((v, i) => Math.abs(v - p[i]) > 0.05)).toBe(true);
+  expect(primary.landmark(glute)!.distanceTo(before)).toBeGreaterThan(0.05);
+  expect((position as BufferAttribute).version).toBe(revision);
+  expect(position.array.every((v, i) => v === p[i])).toBe(true);
   primary.update(curl, true, 0);
   primary.separate(0);
   expect(position.array.every((v, i) => v === saved[i])).toBe(true);

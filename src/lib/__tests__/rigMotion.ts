@@ -2,7 +2,7 @@ import { jointSample, movementRig } from "../movementRig";
 import { lessons } from "../movements";
 import { Line3, Mesh, SphereGeometry, TubeGeometry, Vector3 } from "three";
 import { expect, it } from "vitest";
-import { solveRig, type BindPose } from "../athleteRig";
+import { solveRig, type BindPose, type Rig } from "../athleteRig";
 import { kettlebell } from "../athleteScene";
 import { examples } from "../swingExample";
 
@@ -101,6 +101,35 @@ export function checkRigMotion(bind: BindPose) {
 }
 
 export function checkLessonMotion(bind: BindPose) {
+  it.each(lessons)("eases acceleration into holds, reversals and the loop seam for $id", ({ id }) => {
+    // For continuous acceleration, halving the interval reduces the third
+    // difference to about 1/8. A jump in acceleration gave about 1/4.
+    // Include the seam, without duplicating the first sample at t = 1.
+    const frames = Array.from({ length: 400 }, (_, i) => movementRig(bind, id, i / 400));
+    function peaks(samples: typeof frames) {
+      const diff = (v: Vector3[]) => v.map((p, i) => v[(i + 1) % v.length].clone().sub(p));
+      const change = (steps: Vector3[]) => Math.max(...diff(diff(steps)).map((v) => v.length()));
+      let linear = 0,
+        angular = 0;
+      for (const key of Object.keys(samples[0]) as (keyof Rig)[]) {
+        linear = Math.max(linear, change(diff(samples.map((r) => r[key].position))));
+        const rotations = samples.map((r, i) => {
+          // Small-angle rotation increment in world space. Choose the
+          // shorter arc, independent of the sign of either quaternion.
+          const next = samples[(i + 1) % samples.length][key].rotation;
+          const q = next.clone().multiply(r[key].rotation.clone().invert());
+          return new Vector3(q.x, q.y, q.z).multiplyScalar(q.w < 0 ? -2 : 2);
+        });
+        angular = Math.max(angular, change(rotations));
+      }
+      return { linear, angular };
+    }
+    const full = peaks(frames);
+    const half = peaks(frames.filter((_, i) => i % 2 === 0));
+    expect(full.linear).toBeLessThan(0.18 * half.linear);
+    expect(full.angular).toBeLessThan(0.18 * half.angular);
+  });
+
   it("does not count stance width as hip bend and samples the swing continuously", () => {
     const lesson = lessons[0];
     const at = (t: number) => movementRig(bind, lesson.id, t);

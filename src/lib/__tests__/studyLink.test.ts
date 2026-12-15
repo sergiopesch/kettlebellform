@@ -100,3 +100,55 @@ it("keeps the selected side and framing of an isolated joint window", () => {
   });
   expect(studyLink(url.href, { ...state, layer: "muscles" })).not.toContain("side=");
 });
+
+it("keeps the panned focus of an isolated joint while comparing its layers", () => {
+  const view = {
+    ...home,
+    zoom: 3.25,
+    panX: 0.028,
+    panY: -0.016,
+    focus: { group: "cap" as const, phase: 2, left: true, isolated: true }
+  };
+  const link = studyLink("https://example.test/", {
+    ...base,
+    layer: "explode",
+    view,
+    region: "shoulders",
+    spread: 0.44
+  });
+  expect(readStudy(new URL(link).search)).toMatchObject({
+    left: true,
+    pairOnly: true,
+    specimen: "cap",
+    region: "shoulders",
+    spread: 0.44,
+    view
+  });
+});
+
+it("distinguishes free framing, tracked phases and hidden parts", () => {
+  const share = (view: Parameters<typeof studyLink>[1]["view"]) =>
+    readStudy(
+      new URL(
+        studyLink("https://example.test/", {
+          ...base,
+          layer: "dissect",
+          specimen: "quads",
+          view
+        })
+      ).search
+    );
+  expect(share({ ...home, zoom: 3 }).view).toEqual({ ...home, zoom: 3 });
+  const part = { ...home, zoom: 17, focus: { part: "Hip bone · Right" } };
+  expect(share(part).view).toEqual(part);
+  const phase = {
+    ...home,
+    zoom: 2,
+    focus: { group: "phase" as const, phase: 0, left: false, isolated: false }
+  };
+  expect(share(phase).view).toEqual(phase);
+  expect(readStudy("?layer=explode&area=constructor&x=NaN&y=-2&follow=invalid&zoom=45")).toMatchObject({
+    region: "all",
+    view: home
+  });
+});

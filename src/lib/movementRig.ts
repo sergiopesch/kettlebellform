@@ -217,9 +217,56 @@ function parkDepth(b: BindPose) {
   return low;
 }
 
+// A cubic stroke stops with zero speed but nonzero acceleration. Blend
+// the first and last part of the stroke into the neighbouring holds.
+// Times are fractions of a rep. The quintic Hermite segment matches
+// position, velocity and acceleration at both ends, even on a direct seek.
+function release(elapsed: number, duration: number, run: number, pad: number, initialAcceleration = 0) {
+  if (elapsed <= -pad) return 0;
+  const x = run / duration;
+  const span = run + pad;
+  const scale = span / duration;
+  // Cubic value and derivatives at the join, in the new segment's time.
+  const end = x * x * (3 - 2 * x);
+  const speed = scale * 6 * x * (1 - x);
+  const acceleration = scale * scale * 6 * (1 - 2 * x);
+  const u = (elapsed + pad) / span;
+  const v = 1 - u;
+  return (
+    u ** 3 * (end * (1 + 3 * v + 6 * v * v) - speed * v * (1 + 3 * v) + 0.5 * acceleration * v * v) +
+    0.5 * initialAcceleration * (u * span) ** 2 * v ** 3
+  );
+}
+
+// Keep the original pace through the middle, including the illustrated
+// poses. Borrow up to a few hundredths of a cycle from each hold.
+function stroke(t: number, start: number, end: number, run = 0.034, lead = 0.01, tail = lead) {
+  if (t < start + run) return release(t - start, end - start, run, lead);
+  if (t > end - run) return 1 - release(end - t, end - start, run, tail);
+  return smoothstep(t, start, end);
+}
+
+function legDrive(t: number) {
+  // The push press reverses at the bottom of the dip without pausing.
+  // Match the two strokes with the geometric mean of the magnitudes
+  // of their cubic endpoint accelerations, 6 / duration².
+  const dip = 0.22;
+  const drive = 0.17;
+  const shared = 6 / (dip * drive);
+  if (t < 0.1) return release(t, dip, 0.1, 0);
+  if (t <= 0.18) return smoothstep(t, 0, dip);
+  if (t < dip) return 1 - release(dip - t, dip, 0.04, 0, shared);
+  if (t < 0.26) return 1 - release(t - dip, drive, 0.04, 0, shared);
+  return 1 - stroke(t, dip, 0.39, 0.04, 0.013);
+}
+
+// The cover is only 1% of a cycle past the start of the press. The
+// lead solves release(.01, .17, .04, lead) = smoothstep(.31, .30, .47)
+// so the paused cover and the moving example agree there too.
+const pushLead = 0.00490086548113;
+
 export function movementRig(b: BindPose, id: MovementId, t: number): Rig {
-  const rise = (start: number, end: number) => smoothstep(t, start, end);
-  const depth = rise(0.1, 0.46) - rise(0.56, 0.98);
+  const depth = stroke(t, 0.1, 0.46) - stroke(t, 0.56, 0.98);
   switch (id) {
     case "swing":
       return solveRig(b, swingSample(t).pose);
@@ -232,7 +279,7 @@ export function movementRig(b: BindPose, id: MovementId, t: number): Rig {
     case "march":
       return march(b, t);
     case "deadlift":
-      return hingeLift(b, (1 - rise(0.1, 0.44) + rise(0.59, 0.99)) * parkDepth(b), false);
+      return hingeLift(b, (1 - stroke(t, 0.1, 0.44) + stroke(t, 0.59, 0.99)) * parkDepth(b), false);
     case "rdl":
       return hingeLift(b, depth, true);
     case "curl": {
@@ -248,8 +295,11 @@ export function movementRig(b: BindPose, id: MovementId, t: number): Rig {
     }
     case "press":
     case "push": {
-      const dip = id === "push" ? rise(0, 0.22) - rise(0.22, 0.39) : 0;
-      const extend = rise(id === "push" ? 0.3 : 0.12, 0.47) - rise(id === "push" ? 0.63 : 0.6, 0.98);
+      const dip = id === "push" ? legDrive(t) : 0;
+      const extend =
+        id === "push"
+          ? stroke(t, 0.3, 0.47, 0.04, pushLead, 0.014) - stroke(t, 0.63, 0.98, 0.03)
+          : stroke(t, 0.12, 0.47) - stroke(t, 0.6, 0.98);
       const r = stance(b, 16 * dip, 19 * dip, 4 * dip, 0.18);
       arm(b, r, "L", 4, 8, 0.24, 0.29);
       arm(

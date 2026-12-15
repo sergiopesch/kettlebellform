@@ -37,6 +37,17 @@ test("dissection follows a pair and returns to it after inspecting either side",
   await expect(card).toContainText("Infraspinatus");
   await button("Muscles").click();
   await expect(picker).toBeHidden();
+  // The shoulder stays in view until the user asks for the entire pose.
+  await expect(page.locator(".movement-stage")).toHaveClass(/close-study/);
+  const muscle = button("Infraspinatus muscle");
+  await expect(muscle).toBeInViewport();
+  await button("Show muscle labels").click();
+  await expect(muscle).toBeHidden();
+  await button("Show muscle labels").click();
+  await muscle.click();
+  await expect(card).toBeVisible();
+  await page.getByLabel("Interactive 3D exercise").press("Home");
+  await expect(card).toBeHidden();
   await expect(button("Quadriceps")).toBeInViewport();
 });
 
