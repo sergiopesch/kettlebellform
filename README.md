@@ -16,7 +16,9 @@ The full app needs model and runtime assets. The browser or operating system con
 
 ## Movement lab
 
-Choose an exercise and open **Sequence** to compare all four phases. Tap one to study the pose, loop it or trace joint bend on the graph. Use **Dissect** to follow two landmarks per phase, choose one of 12 muscle groups or try eight [joint close-ups](docs/joint-study.md). Switch between **R** and **L** to track the same joint on the opposite side. The magnifier tracks the pair. **Isolate pair** hides the surrounding anatomy. Use **Find structure** to explore 775 named meshes by region, layer and side. Drag the divider in **Peel** to reveal the skeleton.
+**Slice** follows a moving landmark through axial, sagittal and coronal sections. Tap a structure in the map, switch planes through that point or remove one side of the 3D model. Try the [section guide](docs/section-study.md), [ACL and PCL study](docs/cruciates.md) and [anatomical search examples](docs/segment-families.md).
+
+Choose an exercise and open **Sequence** to compare all four phases. Tap one to study the pose, loop it or trace joint bend on the graph. Use **Dissect** to follow two landmarks per phase, choose one of 12 muscle groups or try nine [joint close-ups](docs/joint-study.md). Switch between **R** and **L** to track the same joint on the opposite side. The magnifier tracks the pair. **Isolate pair** hides the surrounding anatomy. Use **Find structure** to explore 779 named meshes by region, layer and side. Drag the divider in **Peel** to reveal the skeleton.
 
 **Explode** opens the whole model or just the shoulders, arms, torso, hips or legs. Follow a solid dot back to its hollow starting point. Use the arrows beside the slider to reassemble the model, then restore the same spread while the lift continues. Switch layers to compare the same view. Pinch or scroll to zoom, pan with two fingers or Shift-drag, and use **Reset view** to see the full pose. See [how the anatomy and motion are checked](docs/movement-lab.md#exploded-view-and-motion-checks).
 

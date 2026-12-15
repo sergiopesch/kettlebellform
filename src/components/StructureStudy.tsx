@@ -1,5 +1,6 @@
 import { ArrowLeftRight, Bone, ExternalLink, Focus, Scan, X } from "lucide-react";
 import { memo } from "react";
+import { segmentFamilies } from "../lib/segmentFamilies";
 import { anatomyLabel } from "../lib/anatomyLabels";
 import { anatomyNote } from "../lib/anatomyNotes";
 import type { AtlasPart, AtlasSelection } from "../lib/atlas";
@@ -22,13 +23,16 @@ export const StructureStudy = memo(function StructureStudy({
   const opposite = side === "Right" ? "Left" : "Right";
   const pair = side && catalog.find((p) => p.name === name + " · " + opposite && p.kind === selection.kind);
   const isolated = selection.isolated;
+  const family = segmentFamilies(selection.name).find((f) => f.relation === "member");
   return (
     <section className="pick-card" aria-label="Structure study">
       <button aria-label="Close structure" onClick={close}>
         <X />
       </button>
       <small>
-        {selection.kind === "bones" ? "Skeleton" : "Soft tissue"}
+        {name.includes("cruciate ligament")
+          ? "Ligament"
+          : (family?.label ?? (selection.kind === "bones" ? "Skeleton" : "Soft tissue"))}
         {side && "  /  " + side}
       </small>
       <b>{anatomyLabel(name)}</b>

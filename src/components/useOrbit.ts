@@ -21,7 +21,13 @@ type Drag = {
 const clipPitch = (value: number) => Math.max(-0.32, Math.min(1.12, value));
 const clipPan = (value: number) => Math.max(-1.5, Math.min(1.5, value));
 const clipZoom = (value: number, max: number, view: View) =>
-  Math.max(0.75, Math.min(view.focus && "part" in view.focus ? max : Math.min(max, 8), value));
+  Math.max(
+    0.75,
+    Math.min(
+      view.focus && "part" in view.focus ? max : Math.min(max, view.focus?.group === "cruciate" ? 18 : 8),
+      value
+    )
+  );
 const point = ({ clientX: x, clientY: y }: PointerEvent | WheelEvent) => ({ x, y });
 const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
 const midpoint = (a: Point, b: Point) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });

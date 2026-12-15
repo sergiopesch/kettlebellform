@@ -15,6 +15,7 @@ const popular = [
   "Gluteus maximus muscle",
   "Long head of biceps femoris",
   "Patella",
+  "Anterior cruciate ligament",
   "Rectus abdominis muscle",
   "Latissimus dorsi muscle",
   "Acromial part of deltoid muscle"

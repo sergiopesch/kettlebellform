@@ -257,7 +257,7 @@
   background-size: 26px 26px;
   mask-image: radial-gradient(ellipse at center, #000 10%, transparent 88%);
 }
-.movement-stage :is(canvas, .joint-guide, .peel, .pin-field) {
+.movement-stage :is(canvas[data-ready], .joint-guide, .peel, .pin-field) {
   position: absolute;
   inset: 0;
   width: 100%;
@@ -265,7 +265,7 @@
   touch-action: none;
   cursor: grab;
 }
-.movement-stage canvas:active {
+.movement-stage canvas[data-ready]:active {
   cursor: grabbing;
 }
 .cover-fallback {

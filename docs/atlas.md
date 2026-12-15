@@ -6,6 +6,8 @@ In **Movement lab**, choose **Dissect**. The lime and blue labels identify two n
 
 In **Swing lab**, choose **Find deepest hinge**, then **Side**. Switch between **Skeleton**, **Muscles** and **Athlete** to compare the same instant. Tap a structure in **Muscles** or **Skeleton** to see its name. Use **Find structure** to locate deeper anatomy, and **Inspect** to follow the selected surface during movement. See [geometry checks and 4K rendering](rendering.md). The **Credits** section below those views lists the original models.
 
+Movement lab adds [four cruciate ligament meshes](cruciates.md) to the 775 structures in the base atlas. [Slice](section-study.md) intersects the posed surfaces. [Search groups](segment-families.md) connect individual structures with anatomical regions while preserving the original names and sides.
+
 ## Model credits and license
 
 The [upstream model credits](https://github.com/Z-Anatomy/Models-of-human-anatomy/blob/bed2eb03d00fa3b99a115c00557ac08033b76b85/Readme.md#models) apply to this adaptation.

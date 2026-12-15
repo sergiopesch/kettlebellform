@@ -1,5 +1,6 @@
 import type { AtlasPart } from "../lib/atlas";
 import { anatomyLabel } from "../lib/anatomyLabels";
+import { segmentMembers, segmentTerms } from "../lib/segmentFamilies";
 
 // A structure can span regions. For example, gastrocnemius crosses both
 // the knee and ankle. These are ways to find a part, not activity labels.
@@ -44,6 +45,7 @@ const regions: [string, ...RegExp[]][] = [
   ],
   [
     "Thigh & knee",
+    /cruciate ligament/i,
     /femur|patell|meniscus|tibia$|fibula$|iliotibial|gracilis|sartorius|rectus femoris|vastus/i,
     /biceps femoris|semimembranosus|semitendinosus|gastrocnemius|popliteus/i,
     /adductor (brevis|longus|magnus|minimus)|tensor fasciae|pectineus/i
@@ -67,6 +69,8 @@ const aliases: [RegExp, string][] = [
   [/rectus femoris|vastus/i, "quadriceps quads"],
   [/^gluteus/i, "glutes buttocks"],
   [/^patella$/i, "kneecap knee cap"],
+  [/^anterior cruciate ligament$/i, "acl cruciates ligaments"],
+  [/^posterior cruciate ligament$/i, "pcl cruciates ligaments"],
   [/^femur$/i, "thighbone thigh bone"],
   [/^tibia$|^tibialis anterior/i, "shin"],
   [/^scapula$/i, "shoulder blade"],
@@ -110,7 +114,7 @@ export function indexPart(part: AtlasPart) {
   // Keep the source identifier for picking. Searching the printed digit
   // names prevents a "finger" search from including toes.
   const label = anatomyLabel(part.name).toLowerCase();
-  const text = [label, ...areas, ...terms].join(" ").toLowerCase();
+  const text = [label, ...areas, ...terms, segmentTerms(part.name)].join(" ").toLowerCase();
   return { part, areas, tissue, side, label, text };
 }
 
@@ -126,8 +130,12 @@ export function matches(
   query: string,
   { region, tissue, side }: typeof emptyFilters
 ) {
-  const terms = query.toLowerCase().match(/[a-z0-9]+/g) ?? [];
-  if (!terms.length && query.trim()) return [];
+  const key = query.trim().toLowerCase();
+  // A pasted TotalSegmentator ID is exact. Token search for vertebrae_T1
+  // would also include T10, T11 and T12.
+  const members = key.includes("_") ? segmentMembers(key) : null;
+  const terms = key.match(/[a-z0-9]+/g) ?? [];
+  if (!terms.length && key) return [];
   // Put direct matches before related labels so that Enter on “left hip”
   // opens the hip bone and not the first structure around the hip.
   const direct: AtlasPart[] = [];
@@ -136,7 +144,9 @@ export function matches(
     if (region && !row.areas.includes(region)) continue;
     if (tissue && row.tissue !== tissue) continue;
     if (side && row.side !== side) continue;
-    if (terms.every((term) => row.label.includes(term))) direct.push(row.part);
+    if (members) {
+      if (members.includes(row.part.name)) direct.push(row.part);
+    } else if (terms.every((term) => row.label.includes(term))) direct.push(row.part);
     else if (terms.every((term) => row.text.includes(term))) related.push(row.part);
   }
   return [...direct, ...related];

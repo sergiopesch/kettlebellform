@@ -6,6 +6,7 @@ import type { AtlasSelection } from "./atlas";
 import { anatomyLabel } from "./anatomyLabels";
 import type { Dissection } from "./studyFocus";
 import { anatomyNote } from "./anatomyNotes";
+import { encodePng, height, width } from "./studyImage";
 
 export type PoseCaption = {
   elapsed: number;
@@ -25,15 +26,11 @@ export type PoseCaption = {
     }
 );
 
-const width = 3840;
-const height = 2160;
 const aspect = width / height;
-const credit =
-  "KB FORM  ·  Anatomy adapted from Z-Anatomy (G. Kervyn) & BodyParts3D (DBCLS)  ·  CC BY-SA 4.0  ·  creativecommons.org/licenses/by-sa/4.0/";
 
 // Fit the current skin deformation, bell, comparison and wrist path in camera
 // space. Rest-pose bounding boxes don't follow the hands through the swing.
-function fitPose(camera: OrthographicCamera, subjects: readonly Object3D[], closeUp = false) {
+function fitPose(camera: OrthographicCamera, subjects: readonly Object3D[], closeUp = false, square = false) {
   const shot = camera.clone();
   shot.updateMatrixWorld();
   if (closeUp) {
@@ -70,7 +67,7 @@ function fitPose(camera: OrthographicCamera, subjects: readonly Object3D[], clos
   }
   const center = bounds.getCenter(new Vector3());
   const size = bounds.getSize(new Vector3());
-  const span = Math.max(size.y, size.x / aspect) / 0.82;
+  const span = Math.max(size.y, size.x / (square ? 1 : aspect)) / 0.82;
   if (!Number.isFinite(span) || span <= 0) throw new Error("Wait for a visible pose before exporting.");
   shot.zoom = 1;
   shot.left = center.x - (span * aspect) / 2;
@@ -242,10 +239,11 @@ export async function renderPosePng(
   scene: Scene,
   camera: OrthographicCamera,
   subjects: readonly Object3D[],
-  caption?: PoseCaption
+  caption?: PoseCaption,
+  sheet?: (canvas:HTMLCanvasElement)=>Promise<Blob>
 ): Promise<Blob> {
   scene.updateMatrixWorld();
-  const shot = fitPose(camera, subjects, caption?.closeUp);
+  const shot = fitPose(camera, subjects, sheet ? false : caption?.closeUp, !!sheet);
   const image = document.createElement("canvas");
   image.width = width;
   image.height = height;
@@ -254,18 +252,10 @@ export async function renderPosePng(
     if (!ctx) throw new Error("This browser cannot create a 4K image.");
     paintStudio(ctx);
     renderTiles(renderer, scene, camera, shot, ctx);
+    if (sheet) return await sheet(image);
     if (caption) captionStudy(ctx, caption);
-    ctx.font = "500 30px Inter, sans-serif";
-    ctx.fillStyle = "#c0cbce";
-    ctx.textAlign = "center";
-    ctx.fillText(credit, width / 2, height - 48, width - 160);
     // The live canvas and camera are already restored while encoding runs.
-    return await new Promise<Blob>((resolve, reject) => {
-      image.toBlob((blob) => {
-        if (blob?.size) resolve(blob);
-        else reject(new Error("This browser could not encode the 4K PNG."));
-      }, "image/png");
-    });
+    return await encodePng(image, ctx);
   } finally {
     image.width = image.height = 0;
   }

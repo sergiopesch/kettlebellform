@@ -10,7 +10,7 @@ On the hosted app, **Copy exercise link** saves the pose, layer, camera view, se
 2. Select **Quadriceps** from the menu. The other quadriceps muscles provide context for the highlighted vastus lateralis and rectus femoris. Select a label, toggle the bone icon and compare the opposite side. Close the card to return to the same view.
 3. Try **Strict press** with **Rotator cuff**. Orbit from back to front to see the infraspinatus and subscapularis on opposite faces of the shoulder blade. Select **Phase anatomy** to resume the comparison for each phase.
 
-The eight **Joint close-ups** keep a small region in view as the model moves. The **R** or **L** button shows the current side. Tap it to switch sides and mirror the view. Use **Isolate pair** to remove the surrounding structures, then tap either label for the individual structure. The link button saves side, framing, pose and isolation.
+The nine **Joint close-ups** keep a small region in view as the model moves. The **R** or **L** button shows the current side. Tap it to switch sides and mirror the view. Use **Isolate pair** to remove the surrounding structures, then tap either label for the individual structure. The link button saves side, framing, pose and isolation.
 
 | Try this movement | Choose in Dissect | Watch |
 | --- | --- | --- |
@@ -19,7 +19,13 @@ The eight **Joint close-ups** keep a small region in view as the model moves. Th
 | Strict press | Shoulder cap, Biceps origins | Follow the middle deltoid and the two different origins on the shoulder blade. |
 | Two-hand curl | Elbow flexors, Back of elbow | Follow brachialis and brachioradialis toward different forearm bones, then rotate behind the elbow. |
 
-All eight close-ups and the 12 muscle groups keep their highlighted pair through the lift. The lime and blue colours link names to surfaces. They convey no information about muscle activation or force. Left and right refer to the model. **Find structure** also supports everyday names and filters by body region, layer and side. Some parts span multiple regions.
+All nine close-ups and the 12 muscle groups keep their highlighted pair through the lift. The lime and blue colours link names to surfaces. They convey no information about muscle activation or force. Left and right refer to the model. **Find structure** also supports everyday names and filters by body region, layer and side. Some parts span multiple regions.
+
+### Slice through a pose
+
+Choose **Slice** beside the structure finder. Pick a landmark, point to a structure on the map and change planes to see the same point from another direction. Use **3D** and **Map** on a phone. The [section guide](section-study.md) explains orientation, depth and the limits of the model.
+
+In **Find structure**, try `left ACL` for a [knee ligament study](cruciates.md) or `quadriceps_femoris_left` for the four muscles in a [named anatomical group](segment-families.md). With Slice open, a search result centres the map on the selected structure.
 
 ### Reading the graph
 

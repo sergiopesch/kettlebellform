@@ -42,6 +42,7 @@ import {
   GripVertical,
   Route,
   ScanLine,
+  Slice,
   UserRound,
   X
 } from "lucide-react";
@@ -66,7 +67,9 @@ import { useOrbit } from "./useOrbit";
 import { anatomyLabel } from "../lib/anatomyLabels";
 import { home, views, readStudy, studyLink } from "../lib/studyLink";
 import { AtlasFinder } from "./AtlasFinder";
+import { initialSection, origin } from "../lib/sectionStudy";
 import "./MovementLab.css";
+import { SectionPanel, type SectionHandle } from "./SectionPanel";
 
 const Finder = memo(AtlasFinder);
 const StructureStudy = lazy(() => import("./StructureStudy").then((m) => ({ default: m.StructureStudy })));
@@ -91,6 +94,9 @@ export function MovementLab({ Recorder, openSwing }: Props) {
   const movement = lessons[index];
   const [time, setTime] = useState<number>(initial.time);
   const [loop, setLoop] = useState(false);
+  const [slicing, setSlicing] = useState(initial.layer === "slice");
+  const [slice, setSlice] = useState(initial.section);
+  const sectionView = useRef<SectionHandle>(null);
   const [cut, setCut] = useState(initial.cut);
   const [manualLink, setManualLink] = useState("");
   const [shared, setShared] = useState("");
@@ -130,8 +136,10 @@ export function MovementLab({ Recorder, openSwing }: Props) {
   const ready = status === "ready";
 
   const phaseIndex = movement.steps.findIndex((step) => step === phase);
-  const active =
-    mode === "dissect"
+  const visibleSlice = ready && slicing ? slice : undefined;
+  const active = slicing
+    ? "muscles"
+    : mode === "dissect"
       ? selection?.kind === "bones"
         ? "skeleton"
         : "muscles"
@@ -150,10 +158,16 @@ export function MovementLab({ Recorder, openSwing }: Props) {
   const isolatePair = pairOnly && close;
   const studyPhase = close ? focusedPair.phase : phaseIndex;
   const study = useMemo(() => {
-    if (mode !== "dissect" || selection || !ready) return;
-    const pair = dissectionAt(movement, studyPhase, specimen, left ? "Left" : "Right", close);
+    if (slicing || mode !== "dissect" || selection || !ready) return;
+    const pair = dissectionAt(
+      movement,
+      studyPhase,
+      specimen,
+      left ? "Left" : "Right",
+      close || specimen === "cruciate"
+    );
     return isolatePair ? { ...pair, pairOnly: true } : pair;
-  }, [mode, selection, ready, movement, studyPhase, specimen, isolatePair, left, close]);
+  }, [slicing, mode, selection, ready, movement, studyPhase, specimen, isolatePair, left, close]);
   const magnified = view.zoom > 1.3;
   const labels = useMemo(() => {
     if (mode === "explode") {
@@ -177,8 +191,9 @@ export function MovementLab({ Recorder, openSwing }: Props) {
     return teachingPins(movement, phaseIndex, active === "skeleton");
   }, [movement, phaseIndex, active, study, mode, region, focusedPair, follow, magnified, catalog]);
   const closePair = !!study && close;
-  const showPins = pins && !trail && mode !== "peel" && ready && !selection && active !== "athlete";
-  const savedView = useRef<{ mode: Mode; view: typeof home } | null>(null);
+  const showPins =
+    !slicing && pins && !trail && mode !== "peel" && ready && !selection && active !== "athlete";
+  const savedView = useRef<{ mode: Mode; view: typeof home; slicing: boolean } | null>(null);
   const clear = useCallback(() => {
     if (!selection) return;
     const before = savedView.current;
@@ -186,6 +201,7 @@ export function MovementLab({ Recorder, openSwing }: Props) {
     setSelection(null);
     if (before) {
       setMode(before.mode);
+      setSlicing(before.slicing);
       if (selection.isolated) setView(before.view);
     } else if (selection.isolated) setView(home);
   }, [setView, selection]);
@@ -209,7 +225,9 @@ export function MovementLab({ Recorder, openSwing }: Props) {
     (part: AtlasPart, isolated = true) => {
       setPlaying(false);
       setTrail(false);
-      savedView.current ??= { mode, view };
+      const ligament = part.name.includes("cruciate ligament");
+      savedView.current ??= { mode, view, slicing };
+      setSlicing(false);
       setSelection({
         ...part,
         isolated,
@@ -218,8 +236,8 @@ export function MovementLab({ Recorder, openSwing }: Props) {
       if (isolated) {
         if (mode !== "dissect") setMode(part.kind === "bones" ? "skeleton" : "muscles");
         setView({
-          yaw: specimenYaw(part.name),
-          pitch: 0.09,
+          yaw: ligament ? (part.name.endsWith("Left") ? 1.4 : -1.4) : specimenYaw(part.name),
+          pitch: ligament ? 0.8 : 0.09,
           zoom: stage.current?.zoomFor(part.name) ?? 2.45,
           focus: { part: part.name }
         });
@@ -228,7 +246,7 @@ export function MovementLab({ Recorder, openSwing }: Props) {
         setView(savedView.current.view);
       }
     },
-    [mode, selection?.hideBones, selection?.isolated, setView, view]
+    [mode, slicing, selection?.hideBones, selection?.isolated, setView, view]
   );
   const pick = useCallback(
     (next: number) => {
@@ -237,6 +255,7 @@ export function MovementLab({ Recorder, openSwing }: Props) {
       savedView.current = null;
       setPlaying(false);
       setIndex(i);
+      setSlice(initialSection(lessons[i].id));
       setPairOnly(false);
       setLoop(false);
       setTime(lessons[i].cover);
@@ -258,6 +277,7 @@ export function MovementLab({ Recorder, openSwing }: Props) {
     let alive = true;
     const fail = () => {
       if (alive) {
+        setSlicing(false);
         setStatus("fallback");
         setPlaying(false);
       }
@@ -272,12 +292,15 @@ export function MovementLab({ Recorder, openSwing }: Props) {
           if (!alive) return;
           if (!data.atlas) return fail();
           stage.current = createStage(el, data, false);
-          const part = data.atlas.catalog.find((p) => p.name === restorePart.current);
-          if (part) setSelection({ ...part, isolated: initial.isolated, hideBones: initial.hideBones });
+          const parts = [...data.atlas.catalog, ...data.atlas.supplemental];
+          const known = (name?: string) => (parts.some((p) => p.name === name) ? name : undefined);
+          setSlice((s) => ({ ...s, track: known(s.track), selected: known(s.selected) }));
+          const part = parts.find((p) => p.name === restorePart.current);
+          if (part && initial.layer !== "slice")
+            setSelection({ ...part, isolated: initial.isolated, hideBones: initial.hideBones });
           const focus = initial.view.focus;
-          if (focus && "part" in focus && !data.atlas.catalog.some((p) => p.name === focus.part))
-            setView(home);
-          setCatalog(data.atlas.catalog);
+          if (focus && "part" in focus && !known(focus.part)) setView(home);
+          setCatalog(parts);
           setStatus("ready");
         })
         .catch(fail);
@@ -309,14 +332,32 @@ export function MovementLab({ Recorder, openSwing }: Props) {
       study,
       follow,
       area: region,
-      selection,
+      slice: visibleSlice,
+      selection: visibleSlice ? null : selection,
       playing: animating,
-      separation: mode === "explode" ? spread : 0,
-      cut: mode === "peel" ? cut : undefined,
+      separation: !visibleSlice && mode === "explode" ? spread : 0,
+      cut: !visibleSlice && mode === "peel" ? cut : undefined,
       example: true,
-      layers: { body: true, muscles: false, skeleton: false, trail }
+      layers: { body: true, muscles: false, skeleton: false, trail: !visibleSlice && trail }
     });
-  }, [ready, movement, time, active, study, follow, region, selection, animating, mode, spread, cut, trail]);
+    const section = visibleSlice && api.sectionFrame();
+    if (section) sectionView.current?.draw(section);
+  }, [
+    visibleSlice,
+    ready,
+    movement,
+    time,
+    active,
+    study,
+    follow,
+    region,
+    selection,
+    animating,
+    mode,
+    spread,
+    cut,
+    trail
+  ]);
 
   // An orbit, pan or resize only changes the projection. No need to solve
   // the rig, recompute tissue corrections or dirty the shadow map again.
@@ -324,7 +365,7 @@ export function MovementLab({ Recorder, openSwing }: Props) {
     const api = stage.current;
     if (!ready || !api) return;
     api.view(view.yaw, view.pitch, view.zoom, view.panX, view.panY);
-    if (!selection && (chart.current || trail)) {
+    if (!slicing && !selection && (chart.current || trail)) {
       const data = api.jointGuide();
       const series = api.jointSeries();
       if (data && series && chart.current) paintBend(chart.current, series, time, data.joint, data.angle);
@@ -357,6 +398,8 @@ export function MovementLab({ Recorder, openSwing }: Props) {
     }
   }, [
     movement,
+    slicing,
+    visibleSlice,
     labels,
     ready,
     view,
@@ -398,7 +441,8 @@ export function MovementLab({ Recorder, openSwing }: Props) {
     setManualLink("");
     const url = studyLink(location.href, {
       index,
-      layer: mode,
+      layer: visibleSlice ? "slice" : mode,
+      section: visibleSlice,
       specimen,
       left: left && Object.hasOwn(jointStudies, specimen),
       pairOnly: isolatePair,
@@ -407,9 +451,9 @@ export function MovementLab({ Recorder, openSwing }: Props) {
       spread: separation.target,
       region: separation.targetRegion,
       view,
-      selection,
-      trail,
-      pins
+      selection: visibleSlice ? null : selection,
+      trail: !visibleSlice && trail,
+      pins: !visibleSlice && pins
     });
     try {
       await navigator.clipboard.writeText(url);
@@ -458,6 +502,55 @@ export function MovementLab({ Recorder, openSwing }: Props) {
     setTrail(false);
     setPins(true);
   };
+  const trackSection = (name: string) => {
+    setSlice((s) => ({
+      ...s,
+      track: name,
+      selected: name,
+      offset: origin,
+      tissue: "all",
+      side: name.endsWith("Left") ? "L" : name.endsWith("Right") ? "R" : s.side,
+      ...(name.includes("cruciate ligament") ? { site: "knee", scale: 3 } : {})
+    }));
+  };
+  const toggleSection = () => {
+    if (!slicing) {
+      if (selection) trackSection(selection.name);
+      else if (study?.joint) {
+        const site = study.joint.region;
+        setSlice((s) => ({
+          ...s,
+          site,
+          side: left ? "L" : "R",
+          offset: origin,
+          track: undefined,
+          selected: undefined,
+          tissue: "all",
+          scale: 1
+        }));
+      }
+    }
+    setSlicing(!slicing);
+  };
+  const findPart = (part: AtlasPart) => {
+    if (slicing) trackSection(part.name);
+    else if (part.name.includes("cruciate ligament")) {
+      const mirrored = part.name.endsWith("Left");
+      const group = "cruciate";
+      const pose = jointStudies.cruciate.joint!.view;
+      changeLayer("dissect");
+      setSpecimen(group);
+      setPairOnly(false);
+      setLeft(mirrored);
+      setPins(true);
+      setTrail(false);
+      setView({
+        ...pose,
+        yaw: mirrored ? -pose.yaw : pose.yaw,
+        focus: { group, phase: phaseIndex, left: mirrored, isolated: false }
+      });
+    } else choose(part);
+  };
   const togglePath = () => {
     if (selection) changeLayer(mode);
     setTrail(!trail);
@@ -475,6 +568,10 @@ export function MovementLab({ Recorder, openSwing }: Props) {
         document.querySelector("dialog[open]")
       )
         return;
+      if (e.key === "Escape" && slicing) {
+        setSlicing(false);
+        return;
+      }
       if (e.key === "Escape" && selection) {
         clear();
         return;
@@ -491,7 +588,7 @@ export function MovementLab({ Recorder, openSwing }: Props) {
     };
     window.addEventListener("keydown", handle);
     return () => window.removeEventListener("keydown", handle);
-  }, [selection, status, clear, seek, movement]);
+  }, [slicing, selection, status, clear, seek, movement]);
   const beginRecord = () => {
     pause();
     setRecord(true);
@@ -540,9 +637,9 @@ export function MovementLab({ Recorder, openSwing }: Props) {
             className={
               "movement-stage" +
               (study ? " dissecting" : "") +
-              (mode === "explode" ? " exploding" : "") +
+              (slicing ? " slicing" : mode === "explode" ? " exploding" : "") +
               (view.zoom > 1.3 ? " close-study" : "") +
-              (selection ? " has-selection" : "") +
+              (selection && !slicing ? " has-selection" : "") +
               (orbit.dragging ? " orbiting" : "")
             }
           >
@@ -640,7 +737,19 @@ export function MovementLab({ Recorder, openSwing }: Props) {
               </div>
             </div>
             <div className="stage-tools">
-              {ready && <Finder onOpen={pause} catalog={catalog} onChoose={choose} />}
+              {ready && (
+                <button
+                  className="slice-trigger"
+                  aria-label="Cross-section"
+                  title={slicing ? "Close section" : "Explore a cross-section"}
+                  aria-pressed={slicing}
+                  onClick={toggleSection}
+                >
+                  {slicing ? <X /> : <Slice />}
+                  <span>{slicing ? "Close" : "Slice"}</span>
+                </button>
+              )}
+              {ready && <Finder onOpen={pause} catalog={catalog} onChoose={findPart} />}
               {Recorder && (
                 <button
                   className="copy-study"
@@ -709,13 +818,32 @@ export function MovementLab({ Recorder, openSwing }: Props) {
                 if (!orbit.end(e)) return;
                 const name = stage.current?.identify(e.clientX, e.clientY);
                 const part = catalog.find((p) => p.name === name);
+                if (slicing) {
+                  if (part) trackSection(part.name);
+                  return;
+                }
                 if (part) choose(part, !!study);
                 else clear();
               }}
               onPointerCancel={orbit.end}
               onLostPointerCapture={orbit.end}
             />
-            {mode === "peel" && ready && (
+            {visibleSlice && (
+              <SectionPanel
+                ref={sectionView}
+                settings={visibleSlice}
+                change={setSlice}
+                pause={pause}
+                inspect={(name) => {
+                  const part = catalog.find((p) => p.name === name);
+                  if (part) {
+                    savedView.current = null;
+                    choose(part);
+                  }
+                }}
+              />
+            )}
+            {!slicing && mode === "peel" && ready && (
               <div className="peel">
                 <div className="cut-line" style={{ left: cut * 100 + "%" }}>
                   <span>
@@ -733,7 +861,7 @@ export function MovementLab({ Recorder, openSwing }: Props) {
                 />
               </div>
             )}
-            {trail && ready && !selection && (
+            {!slicing && trail && ready && !selection && (
               <svg ref={guide} className="joint-guide" aria-label="Illustrative joint bend">
                 <polyline fill="none" stroke="#d3ff7a" strokeWidth="2.5" />
                 <circle r="4" />
@@ -834,7 +962,7 @@ export function MovementLab({ Recorder, openSwing }: Props) {
                 )}
               </div>
             )}
-            {ready && (
+            {ready && !slicing && (
               <div className="layers" role="group" aria-label="Anatomy layers">
                 {layers.map(([id, label, Icon]) => (
                   <button key={id} aria-pressed={mode === id} onClick={() => changeLayer(id)}>
@@ -844,7 +972,7 @@ export function MovementLab({ Recorder, openSwing }: Props) {
                 ))}
               </div>
             )}
-            {selection && ready && (
+            {!slicing && selection && ready && (
               <Suspense
                 fallback={
                   <span role="status" className="download-status">
@@ -861,7 +989,9 @@ export function MovementLab({ Recorder, openSwing }: Props) {
                 />
               </Suspense>
             )}
-            {ready && !selection && <BendChart button={chart} active={trail} toggle={togglePath} />}
+            {ready && !slicing && !selection && (
+              <BendChart button={chart} active={trail} toggle={togglePath} />
+            )}
             {ready && (
               <>
                 <div className="view-toolbar" role="group" aria-label="View">
@@ -1007,6 +1137,11 @@ export function MovementLab({ Recorder, openSwing }: Props) {
         <p>
           Drag to orbit. Pinch or scroll to zoom. Pan with two fingers or Shift-drag. Layer changes keep your
           framing. Reset view returns to the full pose. Tap a muscle or bone to inspect it.
+        </p>
+        <p>
+          Slice follows the moving model. Drag the section cursor or use the depth slider, then change plane
+          to see the same point. Tap again to cycle overlapping tissues. The scale belongs to the teaching
+          model. The outlines come from posed meshes. The knee ligaments are illustrative.
         </p>
         <p>
           In Explode, choose a region and drag the slider. The arrows bring muscles together and restore their

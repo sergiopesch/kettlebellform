@@ -196,6 +196,18 @@ export const jointStudies = {
     "Tibia",
     "Fibula"
   ),
+  cruciate: closeUp(
+    "knee",
+    "Cruciate ligaments",
+    "Look between the menisci. The ACL attaches near the front of the tibia and the PCL near the back.",
+    [-1.4, 0.8, 13],
+    ["Anterior cruciate ligament", "ACL"],
+    ["Posterior cruciate ligament", "PCL"],
+    "Tibia",
+    "Fibula",
+    "Medial meniscus",
+    "Lateral meniscus"
+  ),
   cap: closeUp(
     "shoulder",
     "Shoulder cap",
@@ -249,6 +261,29 @@ export type Specimen = keyof typeof specimens | "phase";
 export function specimenKey(key: string | null): Specimen {
   return key && Object.hasOwn(specimens, key) ? (key as keyof typeof specimens) : "phase";
 }
+
+function atSide(study: Dissection, side: Side, local: boolean): Dissection {
+  if (!study.joint) return study;
+  function targetAtSide(target: Target) {
+    return { ...target, name: target.name.replace(/ · Right$/, " · " + side) };
+  }
+  const [a, b] = study.structures;
+  return {
+    ...study,
+    joint: { ...study.joint, side: side === "Left" ? "L" : "R" },
+    structures: [targetAtSide(a), targetAtSide(b)],
+    visible: local ? study.visible.filter((n) => n.endsWith(" · " + side)) : study.visible,
+    local
+  };
+}
+
+// A search result needs the same unobstructed window as the knee study.
+// Reuse each side's index selection while the user scrubs a movement.
+export const cruciateWindows = {
+  L: atSide(jointStudies.cruciate, "Left", true),
+  R: atSide(jointStudies.cruciate, "Right", true)
+};
+
 export function dissectionAt(
   movement: Movement,
   index: number,
@@ -256,21 +291,7 @@ export function dissectionAt(
   side: Side = "Right",
   local = false
 ): Dissection {
-  if (key !== "phase") {
-    const study: Dissection = specimens[key];
-    if (!study.joint) return study;
-    function atSide(target: Target) {
-      return { ...target, name: target.name.replace(/ · Right$/, " · " + side) };
-    }
-    const [a, b] = study.structures;
-    return {
-      ...study,
-      joint: { ...study.joint, side: side === "Left" ? "L" : "R" },
-      structures: [atSide(a), atSide(b)],
-      visible: local ? study.visible.filter((n) => n.endsWith(" · " + side)) : study.visible,
-      local
-    };
-  }
+  if (key !== "phase") return atSide(specimens[key], side, local);
   const phase = phaseAnatomy(movement, index);
   return { ...phase, title: "Phase anatomy", visible: phase.structures.map((p) => p.name) };
 }

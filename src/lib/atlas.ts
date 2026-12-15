@@ -2,7 +2,8 @@ import { decodeFields, poseCorrectives, type PoseField } from "./poseCorrectives
 import * as T from "three";
 import { MuscleMesh, type ExplodeRegion } from "./explode";
 import { specimenZoom, tissueWindow } from "./dissection";
-import type { Dissection } from "./studyFocus";
+import { cruciateWindows, type Dissection } from "./studyFocus";
+import { attachKneeLigaments, isCruciate, cruciateParts } from "./kneeLigaments";
 import { atlasJoints } from "./atlasJoints";
 import { tissueMaterial } from "./atlasMaterial";
 import atlasUrl from "../assets/atlas.bin?url";
@@ -210,7 +211,18 @@ export function decodeAtlas(buffer: ArrayBuffer) {
     ? (muscle.geometry.getAttribute("position").array as Float32Array).slice()
     : undefined;
   if (offset !== buffer.byteLength) throw new Error("Unexpected atlas data");
-  return { joints: skinning.joints, skinning, bind, surfaces, names, catalog, fields, affected, rest };
+  return {
+    joints: skinning.joints,
+    skinning,
+    bind,
+    surfaces,
+    names,
+    catalog,
+    fields,
+    affected,
+    rest,
+    supplemental: cruciateParts
+  };
 }
 
 export async function loadAtlas() {
@@ -230,6 +242,7 @@ export function createAtlas(atlas: Atlas, ghost: boolean) {
     return bone;
   });
   group.add(...bones);
+  const ligaments = ghost ? undefined : attachKneeLigaments(atlas, group);
   group.updateMatrixWorld();
   const skeleton = new T.Skeleton(bones);
   const selected = { value: 0 };
@@ -346,6 +359,7 @@ export function createAtlas(atlas: Atlas, ghost: boolean) {
     }
   }
   function zoomFor(name: string) {
+    if (isCruciate(name)) return 18;
     const id = atlas.names.indexOf(name);
     for (const surface of surfaces) {
       const part = surface.all.find((p) => p.id === id);
@@ -377,6 +391,7 @@ export function createAtlas(atlas: Atlas, ghost: boolean) {
     return vertex;
   }
   function landmark(name: string) {
+    if (isCruciate(name)) return ligaments?.landmark(name);
     const id = atlas.names.indexOf(name);
     for (const { mesh, bounds } of surfaces) {
       const part = bounds.find((p) => p.id === id);
@@ -387,6 +402,10 @@ export function createAtlas(atlas: Atlas, ghost: boolean) {
   // Layer changes may hide the structure. Keep following the same posed
   // material point, independent of selection, visibility and separation.
   function cameraLandmark(name: string) {
+    if (isCruciate(name)) {
+      const joint = name.endsWith(" · Left") ? "kneeL" : "kneeR";
+      return bones[atlas.joints.indexOf(joint)].position.clone();
+    }
     const id = atlas.names.indexOf(name);
     for (const { mesh, all } of surfaces) {
       const part = all.find((p) => p.id === id);
@@ -416,24 +435,30 @@ export function createAtlas(atlas: Atlas, ghost: boolean) {
   // A muscle can be exposed over its bony landmarks by drawing just its
   // index range. No geometry is cut or displaced. Bone isolation removes
   // the remainder of the skeleton. Keep all transforms for phase playback.
-  function select(selection?: AtlasSelection | null, focus?: Dissection) {
-    expose(selection ? undefined : focus);
+  function select(selection?: AtlasSelection | null, focus?: Dissection, sliceSide?: "L" | "R") {
+    const solo = selection && isCruciate(selection.name) ? selection : undefined;
+    const cruciate = solo?.name ?? (!selection && focus ? focus.structures[0].name : undefined);
+    const ligamentSide =
+      cruciate && isCruciate(cruciate) ? (cruciate.endsWith(" · Left") ? "L" : "R") : undefined;
+    ligaments?.update(ligamentSide ?? sliceSide, section, solo?.isolated ? solo.name : undefined);
+    expose(solo && ligamentSide ? cruciateWindows[ligamentSide] : selection ? undefined : focus);
     secondary.value = 0;
     if (study) {
       currentId = 0;
       picked = null;
       eyes.visible = false;
-      selected.value = atlas.names.indexOf(study.structures[0].name);
-      secondary.value = atlas.names.indexOf(study.structures[1].name);
+      selected.value = Math.max(0, atlas.names.indexOf(study.structures[0].name));
+      secondary.value = Math.max(0, atlas.names.indexOf(study.structures[1].name));
       for (const surface of surfaces) {
-        surface.mesh.visible = surface.bounds.length > 0;
+        surface.mesh.visible = !solo?.isolated && surface.bounds.length > 0;
         surface.source.setDrawRange(0, Infinity);
       }
       return;
     }
     const id = selection ? atlas.names.indexOf(selection.name) : 0;
     if (id <= 0) {
-      if (currentId || selected.value) clear();
+      if (currentId) resetSelection();
+      selected.value = 0;
       return;
     }
     currentId = id;
@@ -461,6 +486,10 @@ export function createAtlas(atlas: Atlas, ghost: boolean) {
     }
   }
   function clear() {
+    ligaments?.update(undefined);
+    resetSelection();
+  }
+  function resetSelection() {
     expose();
     secondary.value = 0;
     currentId = 0;
@@ -469,18 +498,29 @@ export function createAtlas(atlas: Atlas, ghost: boolean) {
 
     for (const { mesh } of surfaces) mesh.geometry.setDrawRange(0, Infinity);
   }
-  // Only soft tissue is cut away. Share the same world plane with picking
+  function highlight(name?: string) {
+    selected.value = name ? Math.max(0, atlas.names.indexOf(name)) : 0;
+  }
+  // Peel cuts soft tissue, anatomical sections cut all tissues. Share the plane with picking
   // and tiled exports, so a visible bone remains selectable after orbiting.
   let section: T.Plane | null = null;
-  function reveal(plane: T.Plane | null) {
-    if (section === plane) return;
+  let allLayers = false;
+  function reveal(plane: T.Plane | null, includeBones = false) {
+    if (section === plane && allLayers === includeBones) return;
     section = plane;
-    const setPlane = (material: T.Material) => {
-      material.clippingPlanes = plane ? [plane] : null;
+    allLayers = includeBones;
+    const setPlane = (material: T.Material, enabled = true) => {
+      material.clippingPlanes = plane && enabled ? [plane] : null;
       material.clipShadows = true;
       material.needsUpdate = true;
     };
-    for (const { kind, mesh } of surfaces) if (kind === "muscles") setPlane(mesh.material);
+    for (const { kind, mesh } of surfaces) {
+      setPlane(mesh.material, kind === "muscles" || includeBones);
+      if (mesh.customDepthMaterial) setPlane(mesh.customDepthMaterial, kind === "muscles" || includeBones);
+    }
+    for (const mesh of group.children) {
+      if (mesh instanceof T.Mesh && isCruciate(mesh.name)) setPlane(mesh.material);
+    }
     eyes.traverse((obj) => {
       if (obj instanceof T.Mesh) setPlane(obj.material);
     });
@@ -574,7 +614,7 @@ export function createAtlas(atlas: Atlas, ghost: boolean) {
         hitId = id;
       }
     }
-    return atlas.names[hitId];
+    return ligaments?.identify(raycaster, nearest) || atlas.names[hitId];
   }
   function anchor() {
     if (study) {
@@ -601,5 +641,19 @@ export function createAtlas(atlas: Atlas, ghost: boolean) {
     group.updateMatrixWorld();
     return picked.mesh.getVertexPosition(picked.vertex, new T.Vector3());
   }
-  return { group, update, identify, clear, anchor, select, landmark, cameraLandmark, separate, reveal, zoomFor };
+  return {
+    group,
+    update,
+    identify,
+    clear,
+    anchor,
+    select,
+    highlight,
+    landmark,
+    cameraLandmark,
+    separate,
+    reveal,
+    zoomFor,
+    dispose: () => ligaments?.dispose()
+  };
 }

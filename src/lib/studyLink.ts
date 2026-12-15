@@ -1,3 +1,4 @@
+import { readSection, writeSection, type SectionSettings } from "./sectionStudy";
 import type { AtlasSelection } from "./atlas";
 import type { ExplodeRegion } from "./explode";
 import { lessons, stepAt } from "./movements";
@@ -62,7 +63,12 @@ export function readStudy(search: string) {
   const view: View = {
     yaw: read("yaw", home.yaw, -Math.PI, Math.PI),
     pitch: read("pitch", home.pitch, -0.32, 1.12),
-    zoom: read("zoom", 1, 0.75, part || target ? 48 : 8)
+    zoom: read(
+      "zoom",
+      1,
+      0.75,
+      part || target ? 48 : params.get("follow") === "cruciate" || params.get("group") === "cruciate" ? 18 : 8
+    )
   };
   const panX = read("x", 0, -1.5, 1.5);
   const panY = read("y", 0, -1.5, 1.5);
@@ -85,6 +91,7 @@ export function readStudy(search: string) {
   return {
     index,
     layer,
+    section: readSection(params, lessons[index].id),
     time,
     cut: read("cut", 0.5),
     spread: read("spread", 0.67),
@@ -113,6 +120,7 @@ export function studyLink(
     cut: number;
     spread: number;
     region?: ExplodeRegion;
+    section?: SectionSettings;
     view: View;
     selection: AtlasSelection | null;
     trail: boolean;
@@ -125,6 +133,7 @@ export function studyLink(
   p.set("exercise", lessons[state.index].id);
   p.set("layer", state.layer);
   p.set("at", round(state.time));
+  if (state.layer === "slice" && state.section) writeSection(p, state.section);
   if (state.layer === "dissect" && state.specimen && state.specimen !== "phase") {
     p.set("group", state.specimen);
     if (state.left) p.set("side", "left");

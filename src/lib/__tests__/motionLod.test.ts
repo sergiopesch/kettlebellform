@@ -69,10 +69,12 @@ it("keeps the posed atlas, cutaway and comparison aligned and restores full deta
   const saved = models.map((m) => ({ geometry: m.geometry, material: m.material }));
   const original = main.geometry.getAttribute("position");
   const ghostPosition = compare.geometry.getAttribute("position");
-  expect(ghostPosition).not.toBe(original);
+  // Compare references directly. A negated object matcher may deeply
+  // diff two identical multi-megabyte position buffers for its hints.
+  expect(ghostPosition === original, "comparison owns a separate position buffer").toBe(false);
   expect(() =>
     motion.draw(() => {
-      expect(main.geometry).not.toBe(saved[0].geometry);
+      expect(main.geometry === saved[0].geometry, "playback swaps the geometry").toBe(false);
       expect(main.geometry.getAttribute("position")).toBe(original);
       expect(main.geometry.index).toBe(compare.geometry.index);
       expect(compare.geometry.getAttribute("position")).toBe(ghostPosition);

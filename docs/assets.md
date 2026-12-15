@@ -10,6 +10,7 @@ The [desktop](screenshots/studio.jpg) and [mobile](screenshots/studio-mobile.jpg
 | --- | --- | --- |
 | [`src/assets/athlete.glb`](../src/assets/athlete.glb) | A skinned surface model derived from CC0 MakeHuman data | Movement lab **Body**, live **3D movement detail** and Swing lab **Athlete** |
 | [`src/assets/atlas.bin`](../src/assets/atlas.bin) | A gzip-compressed adaptation of Z-Anatomy and BodyParts3D geometry | Movement lab and Swing lab anatomy layers |
+| [Cruciate meshes](../src/data/cruciates.json) | Four Z-Anatomy ligament surfaces encoded by reflection, CC BY-SA 4.0 | [Knee study and sections](cruciates.md) |
 | [Exercise thumbnails](../src/assets/moves) | Ten transparent Blender Cycles renders of the adapted atlas under CC BY-SA 4.0 | [Movement lab library and fallback](movement-lab.md) |
 
 The atlas adaptation is licensed under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). Gauthier Kervyn’s Z-Anatomy incorporates BodyParts3D by Kousaku Okubo at the Database Center for Life Science. See the [full credits, source licenses, changes and Blender rebuild](atlas.md). Keep the credits with redistributed atlas material. The [athlete guide](ATHLETE.md#asset-provenance) covers the separate MakeHuman asset. Normal development uses both committed files directly.

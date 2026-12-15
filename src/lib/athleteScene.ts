@@ -2,6 +2,8 @@ import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import * as T from "three";
 import { createAtlas, loadAtlas, type AtlasSelection } from "./atlas";
 import { loadMotion, motionView, slowPlayback } from "./motionLod";
+import { createSectionScene } from "./sectionScene";
+import type { SectionSettings } from "./sectionStudy";
 import { renderPosePng } from "./poseExport";
 import athleteUrl from "../assets/athlete.glb?url";
 import type { AnatomyLayerState } from "../types";
@@ -23,6 +25,7 @@ export type SceneFrame = {
   selection?: AtlasSelection | null;
   sample?: MotionSample;
   study?: Dissection;
+  slice?: SectionSettings;
   follow?: string | Dissection;
   area?: ExplodeRegion;
 
@@ -495,6 +498,7 @@ export function createStage(canvas: HTMLCanvasElement, model: Model, live: boole
     camera.updateMatrixWorld();
   }
   const section = new T.Plane();
+  let slices: ReturnType<typeof createSectionScene> | undefined;
   function alignSection() {
     if (!current?.movement || current.cut === undefined) return;
     // The divider is a fraction of the orthographic view. Hold that plane
@@ -526,6 +530,9 @@ export function createStage(canvas: HTMLCanvasElement, model: Model, live: boole
     request = 0;
     retarget();
     alignSection();
+    // The compact map takes the full stage. Keep the pose and camera
+    // ready for export but skip WebGL until the model is visible again.
+    if (current?.slice && !canvas.clientWidth) return;
     const moving = playing || !!interactionTimer;
     const wholeAtlas =
       !!current &&
@@ -539,7 +546,11 @@ export function createStage(canvas: HTMLCanvasElement, model: Model, live: boole
     renderer.shadowMap.enabled = shadows && !moving;
     resize(canvas.clientWidth, canvas.clientHeight, moving);
     if (reduced && current)
-      reduced.draw(paint, atlasFocus(current.layers, current.region), !!current.study || !!current.selection);
+      reduced.draw(
+        paint,
+        atlasFocus(current.layers, current.region),
+        !!current.study || !!current.selection || !!current.slice?.selected
+      );
     else paint();
     const quality = reduced ? "motion" : "full";
     if (canvas.dataset.quality !== quality) canvas.dataset.quality = quality;
@@ -561,6 +572,7 @@ export function createStage(canvas: HTMLCanvasElement, model: Model, live: boole
     stalePose = staleTarget = true;
     body.group.visible = !!frame;
     if (!frame) {
+      slices?.hide();
       liveTrail = [];
       attempt = undefined;
       latest = undefined;
@@ -583,6 +595,7 @@ export function createStage(canvas: HTMLCanvasElement, model: Model, live: boole
       previous?.movement === frame.movement &&
       (previous.progress !== frame.progress ||
         previous.cut !== frame.cut ||
+        previous.slice !== frame.slice ||
         previous.separation !== frame.separation)
     ) {
       gesture();
@@ -606,11 +619,22 @@ export function createStage(canvas: HTMLCanvasElement, model: Model, live: boole
       if (track) body.anatomy?.update(reference, false, 0, true);
     }
     body.anatomy?.separate(frame.movement ? frame.separation : 0, frame.area);
-    renderer.localClippingEnabled = !!frame.movement && frame.cut !== undefined;
-    body.anatomy?.reveal(renderer.localClippingEnabled ? section : null);
+    const slice = frame.slice;
+    const clipped = !!slice && slice.cut !== "none";
+    renderer.localClippingEnabled = clipped || (!!frame.movement && frame.cut !== undefined);
+    if (!slice) {
+      slices?.hide();
+      body.anatomy?.reveal(renderer.localClippingEnabled ? section : null);
+    }
     body.update(rig, frame.layers, !!frame.example, frame.region, mode, track);
-    body.anatomy?.select(frame.selection, frame.study);
-    if (body.bell && (frame.selection?.isolated || frame.study?.pairOnly || frame.study?.local))
+    body.anatomy?.select(frame.selection, frame.study, slice?.site === "knee" ? slice.side : undefined);
+    if (slice && body.anatomy && model.atlas) {
+      updateMatrices();
+      body.anatomy.highlight(slice.selected);
+      slices ??= createSectionScene(scene, model.atlas, body.anatomy);
+      slices.update(rig, slice);
+    }
+    if (body.bell && (clipped || frame.selection?.isolated || frame.study?.pairOnly || frame.study?.local))
       body.bell.visible = false;
     ghost.group.visible = !!frame.compare;
     if (frame.compare) ghost.update(solveRig(bind, frame.compare.pose), frame.layers, false, undefined, mode);
@@ -664,8 +688,9 @@ export function createStage(canvas: HTMLCanvasElement, model: Model, live: boole
   let lastPanX = 0,
     lastPanY = 0;
   function view(azimuth: number, elevation: number, zoom: number, panX = 0, panY = 0) {
-    const width = canvas.clientWidth,
-      height = canvas.clientHeight;
+    const bounds = current?.slice && !canvas.clientWidth ? (canvas.parentElement ?? canvas) : canvas;
+    const width = bounds.clientWidth,
+      height = bounds.clientHeight;
     if (!width || !height) return;
     const aspect = width / height;
     if (
@@ -704,6 +729,8 @@ export function createStage(canvas: HTMLCanvasElement, model: Model, live: boole
     motionController.abort();
     body.anatomy?.clear();
     motion?.dispose();
+    slices?.dispose();
+    body.anatomy?.dispose();
     clearTimeout(interactionTimer);
     cancelAnimationFrame(request);
     scene.traverse((node) => {
@@ -770,6 +797,7 @@ export function createStage(canvas: HTMLCanvasElement, model: Model, live: boole
         }
       );
     },
+    sectionFrame: () => slices?.get(),
     exportPng() {
       const previous = renderer.shadowMap.enabled;
       renderer.shadowMap.enabled = true;
@@ -806,7 +834,14 @@ export function createStage(canvas: HTMLCanvasElement, model: Model, live: boole
                 closeUp: range > 1.01 && !!current.selection
               }
             : undefined;
-        return renderPosePng(renderer, scene, camera, [body.group, ghost.group, trace], caption);
+        return renderPosePng(
+          renderer,
+          scene,
+          camera,
+          [body.group, ghost.group, trace],
+          caption,
+          current?.movement && current.slice ? slices?.sheet(current.movement, current.progress) : undefined
+        );
       } finally {
         renderer.shadowMap.enabled = previous;
       }

@@ -695,6 +695,18 @@ note(
 // Skeletal landmarks
 note(
   "joints",
+  "Anterior cruciate ligament",
+  "The ACL limits how far the tibia slides forward relative to the femur.",
+  "Trace it up and back from the front of the tibia toward the outer femoral condyle."
+);
+note(
+  "joints",
+  "Posterior cruciate ligament",
+  "The PCL limits how far the tibia slides backward relative to the femur.",
+  "Trace it up and forward from the back of the tibia toward the inner femoral condyle."
+);
+note(
+  "joints",
   "Medial meniscus",
   "A crescent of fibrocartilage distributes load on the inner side of the knee.",
   "Look between the femur and tibia. The model cannot show local joint pressure."

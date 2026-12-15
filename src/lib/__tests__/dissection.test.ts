@@ -2,9 +2,10 @@
 // @vitest-environment node
 import { readFile } from "node:fs/promises";
 import { gunzipSync } from "node:zlib";
-import { SkinnedMesh } from "three";
+import { Raycaster, SkinnedMesh, Vector3 } from "three";
 import { expect, it } from "vitest";
 import { createAtlas, decodeAtlas } from "../atlas";
+import { cruciateParts, isCruciate } from "../kneeLigaments";
 import { decodeMotion, motionView } from "../motionLod";
 import { jointSample, movementRig } from "../movementRig";
 import { lessons } from "../movements";
@@ -28,12 +29,18 @@ function pose() {
 it("shows exactly the named muscle meshes with two anchored labels across all groups and phases", () => {
   const phases = lessons.flatMap((lesson) => lesson.frames.map((_, i) => dissectionAt(lesson, i, "phase")));
   expect(phases).toHaveLength(40);
-  expect(Object.keys(specimens)).toHaveLength(20);
+  expect(Object.keys(specimens)).toHaveLength(21);
   for (const specimen of [...phases, ...Object.values(specimens)]) {
     pose();
     body.select(null, specimen);
     const visible = new Set<number>();
     for (const name of specimen.visible) {
+      // The four ligament meshes sit outside the packed muscle/bone index.
+      if (isCruciate(name)) {
+        expect(atlas.supplemental).toContainEqual({ name, kind: "bones" });
+        expect(atlas.names).not.toContain(name);
+        continue;
+      }
       const id = atlas.names.indexOf(name);
       expect(id, name).toBeGreaterThan(0);
       if (muscles.bounds.some((p) => p.id === id)) visible.add(id);
@@ -161,6 +168,60 @@ it("tracks the selected joint on either side without drawing the opposite limb",
     }
   }
   body.clear();
+});
+
+it.each(["Left", "Right"] as const)("can pick both %s ligaments through the default study view", (side) => {
+  const study = dissectionAt(squat, 1, "cruciate", side, true);
+  const { pitch, yaw } = study.joint!.view;
+  const eye = new Vector3().setFromSphericalCoords(1, Math.PI / 2 - pitch, side === "Left" ? -yaw : yaw);
+  const right = new Vector3(0, 1, 0).cross(eye).normalize();
+  const up = eye.clone().cross(right);
+  const ray = new Raycaster();
+  ray.ray.direction.copy(eye).negate();
+  for (const time of [0, squat.cover]) {
+    body.update(movementRig(atlas.bind, squat.id, time), true, 0);
+    body.select(null, study);
+    const center = body.anchor()!;
+    const unseen = new Set(study.structures.map((part) => part.name));
+    // Cast through the middle 30 mm of the orthographic view. Each
+    // ligament must be reachable without picking through the menisci.
+    for (let x = -3; x <= 3 && unseen.size; x++) {
+      for (let y = -3; y <= 3 && unseen.size; y++) {
+        ray.ray.origin
+          .copy(center)
+          .addScaledVector(eye, 5)
+          .addScaledVector(right, x * 0.005)
+          .addScaledVector(up, y * 0.005);
+        unseen.delete(body.identify(ray));
+      }
+    }
+    expect([...unseen], "squat at " + time).toEqual([]);
+  }
+  body.clear();
+});
+
+it("keeps searched ligaments on the selected knee with or without surrounding tissue", () => {
+  const rig = movementRig(atlas.bind, "squat", 0.48);
+  for (const part of cruciateParts) {
+    const left = part.name.endsWith(" · Left");
+    const side = left ? "Left" : "Right";
+    const center = rig[left ? "kneeL" : "kneeR"].position;
+    for (const isolated of [false, true]) {
+      body.update(rig, true, 0);
+      body.select({ ...part, isolated });
+      expect(body.anchor()!.distanceTo(center), part.name).toBeLessThan(0.035);
+      expect(body.landmark(part.name)!.distanceTo(center), part.name).toBeLessThan(0.035);
+      expect(body.landmark("Femur · " + side)).toBeUndefined();
+      expect(!!body.landmark("Tibia · " + side)).toBe(!isolated);
+      expect(body.landmark(left ? "Tibia · Right" : "Tibia · Left")).toBeUndefined();
+      for (const { name } of cruciateParts) {
+        const visible = name === part.name || (!isolated && name.endsWith(side));
+        expect(!!body.landmark(name), name).toBe(visible);
+      }
+    }
+  }
+  body.clear();
+  for (const { name } of cruciateParts) expect(body.landmark(name)).toBeUndefined();
 });
 
 it("measures the selected side throughout a march and the upper arm relative to the torso", () => {

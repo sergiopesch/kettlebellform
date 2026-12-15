@@ -31,6 +31,39 @@ function openFinder() {
 }
 
 describe("Anatomical search filters", () => {
+  it("uses exact TotalSegmentator class IDs without confusing adjacent ribs or vertebrae", () => {
+    const index = catalog.map(indexPart);
+    const search = (query: string) => matches(index, query, emptyFilters).map((part) => part.name);
+    expect(search("  vertebrae_T1 ")).toEqual(["Vertebra T1"]);
+    expect(search("rib_left_1")).toEqual(["First rib · Left"]);
+    expect(search("RIB_RIGHT_11")).toEqual(["Eleventh rib · Right"]);
+    expect(search("rib_left_13")).toEqual([]);
+    expect(search("vertebrae_T")).toEqual([]);
+    expect(search("infraspinatus left")).toEqual(["Infraspinatus muscle · Left"]);
+  });
+
+  it("finds a muscle family by either its class or everyday name and respects the active filters", () => {
+    const index = catalog.map(indexPart);
+    const query = "thigh_posterior_compartment_right";
+    const right = {
+      region: "Thigh & knee",
+      tissue: "Soft tissue",
+      side: "Right"
+    };
+    const names = [
+      "Long head of biceps femoris · Right",
+      "Short head of biceps femoris · Right",
+      "Semimembranosus muscle · Right",
+      "Semitendinosus muscle · Right"
+    ].sort();
+    for (const term of [query, "posterior thigh right"]) {
+      expect(matches(index, term, right).map((part) => part.name).sort()).toEqual(names);
+    }
+    expect(matches(index, query, { ...right, side: "Left" })).toEqual([]);
+    expect(matches(index, query, { ...right, tissue: "Skeleton" })).toEqual([]);
+    expect(matches(index, query, { ...right, region: "Shoulder" })).toEqual([]);
+  });
+
   it("makes the whole shipped catalog discoverable by region", () => {
     const index = catalog.map(indexPart);
     const seen = new Set(
