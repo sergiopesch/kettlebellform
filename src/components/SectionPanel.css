@@ -16,6 +16,19 @@
 .movement-stage.slicing > canvas[data-ready] {
   width: calc(100% - var(--map) - var(--gap));
 }
+/* Constrain the heading to the margin beside the athlete in split view.
+   Keep the full projection fixed as the head rises through the rep. */
+@container (min-width: 831px) {
+  .slicing .movement-title {
+    top: 24px;
+    left: 2.3cqw;
+  }
+  .slicing .movement-title h1 {
+    margin: 9px 0 0;
+    font-size: min(3.45cqw, 54px);
+    max-width: 17.6cqw;
+  }
+}
 .slicing .zoom-tools {
   right: calc(var(--map) + var(--gap) * 2);
 }
