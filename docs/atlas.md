@@ -13,7 +13,7 @@ The [upstream model credits](https://github.com/Z-Anatomy/Models-of-human-anatom
 - **Z-Anatomy - The libre 3D atlas of anatomy - CC-BY-SA 4.0**
   Gauthier Kervyn adapted the models and designed the atlas. See the [source release license](https://github.com/Z-Anatomy/Models-of-human-anatomy/blob/bb293be456f6d2245191f37752d14ec76894740d/License.txt).
 
-The adapted atlas data in [`src/assets/atlas.bin`](../src/assets/atlas.bin) is distributed under [Creative Commons Attribution-ShareAlike 4.0 International](https://creativecommons.org/licenses/by-sa/4.0/). When sharing the atlas or adaptations, retain both credits and the source and license links, describe any further changes and distribute adapted data under the same license. The [MakeHuman surface model](ATHLETE.md) has separate CC0 provenance.
+The adapted atlas data in [`src/assets/atlas.bin`](../src/assets/atlas.bin) and [`src/assets/motion.bin`](../src/assets/motion.bin) is distributed under [Creative Commons Attribution-ShareAlike 4.0 International](https://creativecommons.org/licenses/by-sa/4.0/). When sharing the atlas or adaptations, retain both credits and the source and license links, describe any further changes and distribute adapted data under the same license. The [MakeHuman surface model](ATHLETE.md) has separate CC0 provenance.
 
 ## What changed in KB FORM
 
@@ -21,7 +21,7 @@ We simplified the source meshes and rigged them to 15 joints. Spheres fitted to 
 
 Each digit follows its own chain of joints around a 34 mm handle, with the thumbs opposed to the fingers. The forearm twist and closed grip are fixed illustrations. The app cannot measure the lifter’s finger positions or grip pressure.
 
-We added vertices along long edges near the shoulders, forearms and hips to make the surfaces bend more smoothly. Each vertex can blend between two joints. The medial fibres of the gluteus maximus follow the pelvis while the lateral fibres follow the thigh. The vasti and short head of the biceps femoris stay anchored to the femur. These approximations allow some tissue overlap in deep flexion. Ambient occlusion is baked into each surface to show depth. The fibre pattern follows estimated mesh axes. The app does not measure fibre directions.
+We added vertices along long edges near the shoulders, forearms and hips to make the surfaces bend more smoothly. Each vertex can blend between two joints. The medial fibres of the gluteus maximus follow the pelvis while the lateral fibres follow the thigh. The vasti and short head of the biceps femoris stay anchored to the femur. These approximations allow some tissue overlap in deep flexion. Ambient occlusion is baked into each surface to show depth. The fibre pattern follows estimated mesh axes with separate directions for the oblique layers. A tile of surface variation in the resting mesh supplies colour and relief at different scales. Tendon shading uses the connective tissue fraction. Bone and cartilage have different grain and tint. The app does not measure fibre directions.
 
 The **Skeleton** layer includes cartilage and discs. The **Muscles** layer includes connective tissue. Part counts refer to named meshes, and several meshes can represent one anatomical structure.
 
@@ -31,6 +31,12 @@ The **Skeleton** layer includes cartilage and discs. The **Muscles** layer inclu
 | Muscles | 474 | 173,615 | 344,046 |
 
 After gzip decompression, a four-byte unsigned little-endian integer gives the byte length of the UTF-8 JSON header. That header contains the model credits, license URL, joint positions and ordered part names and counts. The remaining bytes encode each surface’s positions, texture coordinates, skin weights, tissue and focus labels, ambient occlusion and triangle indices.
+
+## Playback and inspection
+
+A software WebGL renderer can use a smaller set of triangle indices while the model moves. This keeps the same vertices, weights and names across 775 meshes and draws 34,267 triangles with simplified lighting. Pausing, isolating a structure, zooming in past 1.5× or exporting a 4K image uses full geometry. The 548,653 triangles in the table above include both layers. If the optional index file cannot load, the full mesh remains available. A browser without WebGL 2 can step through four Blender studies per exercise.
+
+After rebuilding the atlas, run `node scripts/build-motion-lod.mjs` to regenerate the playback indices. The script uses the Meshoptimizer simplifier supplied with Three.js. Run `npm test -- motionLod` to check the source hash, part boundaries and coverage.
 
 ## Source and rebuild
 

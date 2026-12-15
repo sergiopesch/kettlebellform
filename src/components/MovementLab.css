@@ -1,13 +1,14 @@
 .movement-app {
-  --panel: #111315;
+  --panel: #121517;
+  --gutter: clamp(22px, 3.3cqw, 56px);
   --edge: #ffffff16;
-  --soft: #a6adae;
-  background: #0d0f10;
+  --soft: #b4bcbd;
+  background: #0d1011;
   color: #f5f7f5;
   height: 100dvh;
-  min-height: 660px;
+  min-height: 625px;
   display: grid;
-  grid-template-rows: 72px minmax(0, 1fr);
+  grid-template-rows: 68px minmax(0, 1fr);
   font-size: 14px;
 }
 .movement-app :is(button, a, select) {
@@ -58,7 +59,7 @@
   align-items: center;
 }
 .movement-header {
-  padding: 0 30px;
+  padding: 0 28px;
   justify-content: space-between;
   border-bottom: 1px solid var(--edge);
   gap: 15px;
@@ -78,7 +79,7 @@
   height: 36px;
 }
 .movement-header nav {
-  gap: 32px;
+  gap: 36px;
   height: 100%;
 }
 .movement-header nav a {
@@ -130,11 +131,11 @@
 }
 .movement-grid {
   display: grid;
-  grid-template-columns: clamp(238px, 20vw, 310px) minmax(0, 1fr);
+  grid-template-columns: clamp(226px, 19.8vw, 322px) minmax(0, 1fr);
   min-height: 0;
 }
 .library {
-  background: #0f1112;
+  background: #101315;
   border-right: 1px solid var(--edge);
   display: grid;
   grid-template-rows: 56px minmax(0, 1fr) 46px;
@@ -169,12 +170,12 @@
   scrollbar-color: #373b3d transparent;
 }
 .exercise-rail button {
-  --thumb: min(62px, 6.6vh);
+  --thumb: min(70px, 7.05dvh);
   position: relative;
   border: 1px solid transparent;
   border-radius: 10px;
   padding: 0 11px;
-  gap: 4px;
+  gap: 1px;
   text-align: left;
   min-width: 0;
   overflow: hidden;
@@ -197,13 +198,13 @@
   filter: drop-shadow(0 2px 3px #0008);
 }
 .exercise-rail strong {
-  font-size: clamp(12px, 0.96vw, 15px);
-  font-weight: 530;
+  font-size: clamp(12px, 1.02vw, 16px);
+  font-weight: 555;
   line-height: 1.35;
   color: #c9cece;
 }
 .exercise-rail button[aria-current] {
-  background: linear-gradient(100deg, #c1fa551a, #c1fa550b);
+  background: linear-gradient(105deg, #c1fa5524, #c1fa5508);
   border-color: #b4eb524f;
   color: var(--accent);
 }
@@ -242,7 +243,9 @@
   position: relative;
   isolation: isolate;
   overflow: hidden;
-  background: radial-gradient(ellipse 55% 69% at 50% 55%, #3d474b 0%, #242b2e 46%, #15191b 80%, #111415 100%);
+  background:
+    radial-gradient(ellipse 46% 19% at 52% 94%, #67777b55, transparent),
+    radial-gradient(ellipse 49% 84% at 51% 54%, #49555b, #2c3439 45%, #1a2023 76%, #111517);
 }
 .movement-stage::after {
   content: "";
@@ -250,10 +253,9 @@
   pointer-events: none;
   inset: 0;
   z-index: -1;
-  background:
-    linear-gradient(#c8edff08 1px, transparent 1px), linear-gradient(90deg, #c8edff08 1px, transparent 1px);
+  background: radial-gradient(#e1f3ff24 0.85px, transparent 0.95px);
   background-position: center;
-  background-size: 54px 54px;
+  background-size: 26px 26px;
   mask-image: radial-gradient(ellipse at center, #000 10%, transparent 88%);
 }
 .movement-stage :is(canvas, .joint-guide, .peel, .pin-field) {
@@ -273,6 +275,9 @@
   display: grid;
   place-items: center;
   pointer-events: none;
+}
+.movement-stage canvas[data-ready="true"][data-quality] ~ .cover-fallback {
+  display: none;
 }
 .cover-fallback img {
   position: absolute;
@@ -296,8 +301,8 @@
   z-index: 2;
 }
 .movement-title {
-  top: clamp(24px, 4cqw, 54px);
-  left: clamp(24px, 3.6cqw, 62px);
+  top: var(--gutter);
+  left: var(--gutter);
   pointer-events: none;
 }
 .move-meta {
@@ -312,14 +317,15 @@
   opacity: 0.75;
 }
 .movement-title h1 {
-  font-size: clamp(44px, 6.5cqw, 102px);
+  font-size: clamp(42px, min(6.35cqw, 8.8dvh), 106px);
   text-transform: uppercase;
-  max-width: 5.2em;
+  max-width: 5.45em;
   line-height: 0.94;
   letter-spacing: -0.025em;
-  margin: 14px 0;
+  margin: 15px 0 16px;
   font-weight: 700;
   text-wrap: balance;
+  text-shadow: 0 3px 12px #0d151930;
 }
 .movement-title :is(a, button) {
   pointer-events: auto;
@@ -333,7 +339,7 @@
 }
 .stage-tools {
   top: 24px;
-  right: 26px;
+  right: 24px;
   gap: 8px;
 }
 .stage-tools > button,
@@ -342,10 +348,9 @@
 .zoom-tools,
 .pick-card {
   border: 1px solid #ffffff20;
-  border-radius: 12px;
-  background: #101315d9;
+  border-radius: 13px;
+  background: #101416ee;
   box-shadow: 0 6px 16px #07090f17;
-  backdrop-filter: blur(12px);
 }
 .stage-tools > button {
   height: 38px;
@@ -372,7 +377,7 @@
 }
 .layers {
   top: 48%;
-  right: 26px;
+  right: 24px;
   transform: translateY(-50%);
   display: grid;
   width: 78px;
@@ -385,11 +390,11 @@
   align-items: center;
   justify-content: center;
   flex-direction: column;
-  color: #bac0c2;
+  color: #c8cfd1;
   gap: 6px;
   font-size: 11px;
   font-weight: 550;
-  height: clamp(45px, 6.9vh, 74px);
+  height: clamp(45px, 6.65dvh, 74px);
   border-radius: 8px;
 }
 .layers button svg {
@@ -415,10 +420,10 @@
   border-radius: 10px;
 }
 .view-toolbar {
-  left: 28px;
+  left: var(--gutter);
 }
 .zoom-tools {
-  right: 26px;
+  right: 24px;
 }
 .view-toolbar > svg {
   color: var(--soft);
@@ -451,8 +456,8 @@
   z-index: 1;
   color: var(--accent);
   --dir: 1;
-  --len: clamp(54px, 9cqw, 140px);
-  --rise: 42px;
+  --len: clamp(38px, 7cqw, 123px);
+  --rise: 36px;
 }
 .model-pin[hidden] {
   display: none;
@@ -476,18 +481,18 @@
   top: 12px;
   height: 1px;
   transform-origin: left center;
-  background: #cffb85bd;
+  background: #d9ff96c2;
   width: calc(var(--rise) * 1.414);
   transform: rotate(-45deg);
 }
 .model-pin span {
   position: absolute;
-  font-size: clamp(11px, 1.14cqw, 15px);
+  font-size: clamp(12px, 1.15cqw, 16px);
   color: #eff4ee;
   letter-spacing: 0.01em;
   font-weight: 550;
   white-space: nowrap;
-  text-shadow: 0 1px 5px #000;
+  text-shadow: 0 1px 4px #000;
   gap: 9px;
   top: calc(12px - var(--rise));
   transform: translateY(-50%);
@@ -496,7 +501,7 @@
 .model-pin span:before {
   content: "";
   width: var(--len);
-  background: #cffb85bd;
+  background: #d9ff96c2;
   height: 1px;
 }
 .model-pin.low:before {
@@ -518,46 +523,77 @@
   color: var(--accent);
 }
 .pick-card {
-  bottom: 84px;
-  left: 28px;
-  padding: 16px;
-  font-size: 13px;
-  width: min(270px, 35%);
-  overflow-wrap: anywhere;
+  bottom: 78px;
+  left: var(--gutter);
+  width: min(285px, 32%);
+  padding: 18px;
+}
+.pick-card small,
+.sequence small {
+  color: var(--accent);
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  font-weight: 650;
+  font-size: 11px;
 }
 .pick-card b {
   display: block;
-  padding-right: 22px;
+  font-size: 18px;
+  line-height: 1.2;
+  margin: 9px 8px 0 0;
+  letter-spacing: -0.02em;
 }
-.pick-card button:first-child {
+.pick-card > button {
   position: absolute;
-  right: 9px;
-  top: 9px;
-  padding: 4px;
-}
-.pick-card :is(button:last-child, a) {
-  color: var(--accent);
-  gap: 6px;
-  font-size: 12px;
-}
-.pick-card button:last-child {
-  margin-top: 10px;
+  right: 5px;
+  top: 5px;
+  padding: 7px;
 }
 .pick-card p {
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1.55;
-  margin-top: 8px;
-  color: #c9cfd3;
+  margin-top: 7px;
+  color: #d2d8dc;
+}
+.pick-card a {
+  font-size: 11px;
+  white-space: nowrap;
+  color: var(--accent);
+}
+.pick-card a svg {
+  height: 11px;
+  width: 11px;
+  vertical-align: middle;
+}
+.pick-card > div {
+  display: flex;
+  gap: 8px;
+  margin-top: 14px;
+}
+.pick-card > div button {
+  color: #ebf0f4;
+  gap: 6px;
+  justify-content: center;
+  background: #ffffff0c;
+  border: 1px solid var(--edge);
+  border-radius: 7px;
+  font-size: 12px;
+  min-height: 36px;
+  flex: auto;
+}
+.pick-card > div button:first-child {
+  color: var(--accent);
+  background: #c1fa5510;
 }
 .transport {
-  padding: 12px clamp(18px, 2.7cqw, 48px) 15px;
+  padding: 14px var(--gutter) 18px;
   border-top: 1px solid var(--edge);
-  background: #101213;
+  background: var(--panel);
 }
 .cue-line {
   gap: 14px;
   margin-bottom: 8px;
-  font-size: 14px;
+  font-size: clamp(14px, 1.26cqw, 18px);
   line-height: 1.45;
 }
 .cue-line strong {
@@ -639,12 +675,12 @@
   margin-top: 10px;
 }
 .phase-buttons button {
-  height: 50px;
+  height: clamp(50px, 6.7dvh, 70px);
   display: flex;
   justify-content: center;
   gap: 6px;
-  border-radius: 7px;
-  background: #ffffff04;
+  border-radius: 9px;
+  background: #ffffff06;
   border: 1px solid var(--edge);
   font-size: 12px;
   width: auto;
@@ -653,7 +689,7 @@
 .phase-buttons img {
   object-fit: contain;
   height: 100%;
-  width: 46px;
+  width: 56px;
   flex: none;
 }
 .phase-buttons button[aria-pressed="true"] {
@@ -715,7 +751,7 @@
     font-size: 10px;
   }
   .model-pin {
-    --len: 5cqw;
+    --len: 3.5cqw;
     --rise: 24px;
   }
   .timeline {
@@ -765,7 +801,7 @@
 @media (max-width: 760px) {
   .movement-app {
     grid-template-rows: 91px minmax(0, 1fr);
-    min-height: 684px;
+    min-height: 625px;
   }
   .movement-header {
     display: grid;
@@ -800,58 +836,14 @@
   }
   .movement-grid {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: 80px minmax(0, 1fr);
   }
   .library {
-    border: 0;
-    display: block;
-    position: relative;
-    border-bottom: 1px solid var(--edge);
-  }
-  .lib-heading {
     display: none;
-  }
-  .exercise-rail {
-    padding: 7px 10px;
-    display: flex;
-    gap: 5px;
-    height: 100%;
-    scroll-snap-type: x proximity;
-    scrollbar-width: none;
-    margin-right: 34px;
-  }
-  .exercise-rail button {
-    flex: none;
-    width: 132px;
-    scroll-snap-align: center;
-    padding: 0 4px;
-    --thumb: 51px;
-    gap: 1px;
-  }
-  .exercise-rail button svg {
-    display: none;
-  }
-  .exercise-rail button span {
-    display: none;
-  }
-  .exercise-rail strong {
-    font-size: 11px;
-  }
-  .movement-app .lab-about {
-    padding: 0;
-    width: 34px;
-    height: 100%;
-    font-size: 0;
-    position: absolute;
-    right: 0;
-    top: 0;
-    justify-content: center;
-    gap: 0;
   }
 }
 @container (max-width:610px) {
   .movement-title {
-    top: 16px;
+    top: 14px;
     left: 14px;
     z-index: 2;
   }
@@ -886,7 +878,7 @@
     gap: 0;
   }
   .movement-stage :is(canvas, .joint-guide, .peel, .pin-field) {
-    top: 14%;
+    top: 16%;
     left: -5%;
     height: 77%;
     width: 103%;
@@ -957,8 +949,7 @@
   .view-toolbar {
     left: 8px;
   }
-  .view-toolbar > svg,
-  .zoom-tools button:first-child {
+  .view-toolbar > svg {
     display: none;
   }
   .zoom-tools {
@@ -1011,8 +1002,8 @@
     margin: 0;
   }
   .phase-buttons button {
-    font-size: 10px;
-    height: 54px;
+    font-size: 11px;
+    height: 56px;
     flex-direction: column;
     gap: 0;
     padding-bottom: 3px;
@@ -1024,14 +1015,33 @@
   .pick-card {
     left: 12px;
     bottom: 55px;
-    width: calc(100% - 80px);
-    padding: 10px;
-    font-size: 12px;
+    width: calc(100% - 85px);
+    padding: 10px 12px;
+  }
+  .pick-card small {
+    font-size: 9px;
+  }
+  .pick-card b {
+    font-size: 15px;
+    margin: 4px 14px 0 0;
   }
   .pick-card p {
+    font-size: 12px;
+    line-height: 1.43;
+    margin: 5px 0;
+  }
+  .pick-card > div {
+    margin-top: 8px;
+  }
+  .pick-card > div button {
     font-size: 11px;
-    line-height: 1.4;
-    margin: 5px 0 0;
+  }
+  .pick-card > div svg {
+    width: 15px;
+  }
+  .movement-stage.has-selection :is(canvas, .peel) {
+    top: 10%;
+    height: 62%;
   }
 }
 .movement-stage .joint-guide {
@@ -1153,8 +1163,8 @@
   }
 }
 @container (max-width:359px) {
-  .stage-tools .copy-study {
-    display: none;
+  .stage-tools > button {
+    padding: 0 5px;
   }
 }
 @media (max-height: 750px) and (max-width: 760px) {
@@ -1165,7 +1175,7 @@
     grid-template-rows: 44px 33px;
   }
   .movement-grid {
-    grid-template-rows: 63px minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
   }
   .exercise-rail button {
     --thumb: 44px;
@@ -1188,5 +1198,411 @@
   }
   .movement-title h1 {
     font-size: 23px;
+  }
+}
+.movement-stage canvas:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -3px;
+}
+.movement-title .choose-exercise {
+  display: none;
+}
+.title-actions {
+  display: flex;
+  align-items: center;
+  gap: 17px;
+}
+.title-actions .sequence-open {
+  color: #eef1f2;
+  border: 1px solid #ffffff30;
+  border-radius: 100px;
+  padding: 8px 14px;
+  gap: 8px;
+  background: #10131557;
+  font-weight: 540;
+}
+.title-actions .sequence-open:hover {
+  border-color: #c1fa557a;
+}
+.title-actions .sequence-open svg {
+  height: 16px;
+  width: 16px;
+}
+.movement-app .bend-graph {
+  position: absolute;
+  bottom: 90px;
+  left: var(--gutter);
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: baseline;
+  column-gap: 16px;
+  row-gap: 2px;
+  text-align: left;
+  z-index: 1;
+  color: #f7fbf9;
+  min-width: 132px;
+}
+.bend-graph span {
+  font-size: 11px;
+  text-transform: uppercase;
+  font-weight: 620;
+  color: #bbc5c7;
+  letter-spacing: 0.12em;
+  white-space: nowrap;
+}
+.bend-graph b {
+  font: 600 25px/1.2 "Barlow Condensed";
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.bend-graph svg {
+  width: clamp(136px, 14cqw, 182px);
+  grid-column: 1/-1;
+  color: var(--accent);
+  overflow: visible;
+}
+.bend-graph[aria-pressed="true"] :is(b, span) {
+  color: var(--accent);
+}
+.orbiting .pin-field {
+  opacity: 0.35;
+}
+.pin-field {
+  transition: opacity 0.15s;
+}
+.movement-app :is(.sequence, .lift-picker) {
+  border: 1px solid #ffffff24;
+  border-radius: 22px;
+  width: min(95vw, 1160px);
+  padding: clamp(18px, 2.4vw, 34px);
+  color: #f4f7f8;
+  background: var(--panel);
+  margin: auto;
+  max-height: 94dvh;
+  overscroll-behavior: contain;
+}
+.movement-app :is(.sequence, .lift-picker)::backdrop {
+  background: #040609df;
+}
+.movement-app :is(.sequence, .lift-picker) header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 24px;
+}
+.movement-app :is(.sequence, .lift-picker) h2 {
+  font-weight: 700;
+  font-size: clamp(28px, 3.6vw, 50px);
+  text-transform: uppercase;
+  line-height: 1.1;
+  margin-top: 4px;
+}
+.movement-app :is(.sequence, .lift-picker) header button {
+  display: grid;
+  place-items: center;
+  background: #ffffff09;
+  border: 1px solid var(--edge);
+  border-radius: 50%;
+  height: 40px;
+  width: 40px;
+}
+.sequence-poses {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+}
+.sequence-poses button {
+  text-align: left;
+  align-content: start;
+  display: grid;
+}
+.sequence-poses button > div {
+  position: relative;
+  border: 1px solid #ffffff20;
+  border-radius: 14px;
+  background: radial-gradient(ellipse, #39454a, #1a2023);
+  overflow: hidden;
+}
+.sequence-poses button:hover > div {
+  border-color: #ffffff80;
+}
+.sequence-poses button[aria-current] > div {
+  border-color: var(--accent);
+}
+.sequence-poses button[aria-current] b {
+  color: var(--accent);
+}
+.sequence-poses button > div :is(svg, span) {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+}
+.sequence-poses button > div span {
+  font-weight: 600;
+  font-size: 12px;
+  letter-spacing: 0.06em;
+  color: var(--accent);
+}
+.sequence-poses button > div svg {
+  left: auto;
+  right: 12px;
+  width: 16px;
+  height: 16px;
+}
+.sequence-poses img {
+  display: block;
+  width: 100%;
+  height: min(42dvh, 23vw, 298px);
+  object-fit: contain;
+  object-position: center;
+}
+.sequence-poses b {
+  font: 600 clamp(23px, 2.4vw, 34px) / 1.1 "Barlow Condensed";
+  text-transform: uppercase;
+  margin: 14px 0 7px;
+}
+.sequence-poses p {
+  color: #c5ccce;
+  font-size: clamp(13px, 1.18vw, 16px);
+  line-height: 1.45;
+}
+.movement-app .lift-picker {
+  width: min(96vw, 520px);
+  padding: 14px;
+}
+.lift-picker header {
+  margin-bottom: 12px !important;
+}
+.lift-picker .exercise-rail {
+  grid-template-columns: 1fr 1fr;
+  grid-template-rows: repeat(5, minmax(68px, 12dvh));
+  padding: 0;
+  gap: 6px;
+}
+.lift-picker .exercise-rail button {
+  border-color: var(--edge);
+  padding: 0 4px;
+  --thumb: min(13vw, 65px);
+  gap: 1px;
+}
+.lift-picker .exercise-rail button span,
+.lift-picker .exercise-rail button svg {
+  display: none;
+}
+.lift-picker .lab-about {
+  padding: 14px 6px 2px;
+}
+@container (max-width:950px) {
+  .movement-app .bend-graph {
+    bottom: 86px;
+    left: 20px;
+  }
+  .bend-graph svg {
+    width: 125px;
+  }
+  .title-actions {
+    gap: 10px;
+  }
+  .title-actions .sequence-open {
+    padding: 7px 10px;
+  }
+  .title-actions :is(button, a) {
+    font-size: 11px;
+  }
+}
+@container (max-width:720px) {
+  .movement-app .bend-graph {
+    display: none;
+  }
+  .movement-title .title-actions {
+    gap: 8px;
+  }
+  .title-actions a {
+    font-size: 10px;
+  }
+  .title-actions .sequence-open {
+    border: 0;
+    padding: 0;
+    gap: 5px;
+    height: 30px;
+    background: none;
+  }
+  .title-actions .sequence-open svg {
+    width: 14px;
+  }
+  .stage-tools .atlas-trigger {
+    font-size: 0;
+    gap: 0;
+  }
+  .movement-title .move-meta {
+    font-size: 9px;
+  }
+}
+@media (max-width: 760px) {
+  .movement-title .choose-exercise {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11px;
+    font-weight: 640;
+    color: var(--accent);
+    min-height: 32px;
+  }
+  .choose-exercise span {
+    font-size: 10px;
+    font-weight: 500;
+    color: var(--soft);
+    letter-spacing: 0.04em;
+  }
+  .movement-title .move-meta {
+    display: none;
+  }
+  .movement-title h1 {
+    max-width: none;
+    margin: 6px 0 0;
+  }
+  .movement-title {
+    top: 10px;
+  }
+  .movement-title .title-actions {
+    margin-top: 1px;
+  }
+  .movement-stage .stage-tools {
+    top: 10px;
+    right: 12px;
+  }
+  .movement-stage .stage-tools button {
+    min-height: 34px;
+  }
+  .stage-tools .atlas-trigger {
+    font-size: 0;
+    gap: 0;
+  }
+  .movement-stage.has-selection .title-actions {
+    display: none;
+  }
+  .movement-stage.has-selection .movement-title h1 {
+    font-size: 23px;
+  }
+  .sequence-poses {
+    grid-template-columns: 1fr 1fr;
+    gap: 18px 10px;
+  }
+  .sequence-poses img {
+    height: clamp(125px, 22dvh, 42vw);
+    object-fit: contain;
+  }
+  .sequence-poses b {
+    margin: 8px 0 4px;
+  }
+  .sequence-poses p {
+    font-size: 12.5px;
+  }
+  .sequence-poses button > div :is(svg, span) {
+    top: 7px;
+    left: 8px;
+    font-size: 10px;
+  }
+  .sequence-poses button > div svg {
+    left: auto;
+    right: 7px;
+  }
+  .movement-app .sequence header {
+    margin-bottom: 15px;
+  }
+}
+@media (max-width: 360px) {
+  .movement-title .choose-exercise span {
+    display: none;
+  }
+  .movement-app .sequence {
+    padding: 12px;
+  }
+  .sequence-poses img {
+    height: min(19dvh, 37vw);
+  }
+  .sequence-poses p {
+    font-size: 12px;
+  }
+  .lift-picker .exercise-rail button {
+    --thumb: 36px;
+  }
+  .lift-picker .exercise-rail strong {
+    font-size: 11px;
+  }
+}
+.manual-link {
+  position: absolute;
+  right: 24px;
+  top: 98px;
+  z-index: 3;
+  display: flex;
+  gap: 8px;
+  padding: 8px;
+  width: min(350px, 89%);
+  border-radius: 9px;
+  background: #151a1b;
+  border: 1px solid #ffffff20;
+}
+.manual-link input {
+  width: 100%;
+  min-width: 0;
+  color: white;
+  border: 1px solid #384041;
+  background: #090d0e;
+  padding: 7px;
+  border-radius: 5px;
+}
+.manual-link button {
+  display: grid;
+  place-items: center;
+  width: 35px;
+}
+@media (max-width: 610px) {
+  .movement-app .bend-graph {
+    display: grid;
+    column-gap: 5px;
+    row-gap: 0;
+    align-items: center;
+    top: 54px;
+    bottom: auto;
+    right: 14px;
+    left: auto;
+    min-width: 82px;
+  }
+  .bend-graph svg {
+    width: 85px;
+  }
+  .bend-graph b {
+    font-size: 16px;
+  }
+  .bend-graph span {
+    font-size: 9px;
+  }
+  .download-status {
+    top: 51px;
+    right: 10px;
+    background: #111719;
+    padding: 6px;
+    border-radius: 6px;
+    font-size: 11px;
+    z-index: 3;
+  }
+  .manual-link {
+    top: 80px;
+    right: 10px;
+  }
+  .movement-stage:has(.download-status) .bend-graph {
+    display: none;
+  }
+}
+@media (max-width: 359px) {
+  .movement-app .bend-graph {
+    display: none;
+  }
+  .view-toolbar button,
+  .zoom-tools button {
+    min-width: 26px;
+    padding: 0 4px;
   }
 }

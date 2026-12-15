@@ -1,4 +1,4 @@
-import { movementRig } from "../movementRig";
+import { jointSample, movementRig } from "../movementRig";
 import { lessons } from "../movements";
 import { Line3, Mesh, SphereGeometry, TubeGeometry, Vector3 } from "three";
 import { expect, it } from "vitest";
@@ -101,6 +101,17 @@ export function checkRigMotion(bind: BindPose) {
 }
 
 export function checkLessonMotion(bind: BindPose) {
+  it("does not count stance width as hip bend and samples the swing continuously", () => {
+    const lesson = lessons[0];
+    const at = (t: number) => movementRig(bind, lesson.id, t);
+    expect(jointSample(lesson, at(0.57), 0.57).angle).toBe(0);
+    expect(jointSample(lesson, at(0.2), 0.2).angle).toBe(85);
+    const middle = at(0.362).handle.position;
+    expect(middle.distanceTo(at(0.36).handle.position)).toBeGreaterThan(0.001);
+    expect(middle.distanceTo(at(0.36).handle.position)).toBeLessThan(
+      middle.distanceTo(at(0.37).handle.position)
+    );
+  });
   it("shows the row pull with a clear hand lift and an elbow behind the torso", () => {
     const start = movementRig(bind, "row", 0);
     const hold = movementRig(bind, "row", 0.49);

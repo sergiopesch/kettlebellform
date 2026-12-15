@@ -26,41 +26,41 @@ function excursion(elapsed: number, up: number, down: number) {
 
 // Two illustrative cycles with different timing and knee bend. Forward
 // kinematics keep the feet planted and segment lengths fixed while scrubbing.
+export function swingSample(t: number, duration = 1800, extraBend = 0): MotionSample {
+  const elapsed = (t + 0.8) % 1;
+  // Stand by 48%, stay tall until 76%. The bell keeps moving as the
+  // torso settles, turning at 64% without pausing in mid-air.
+  const hinge = 1 - excursion(elapsed, 0.28, 0.44);
+  const arm = -15 + 101 * excursion(elapsed, 0.44, 0.56);
+  const shin = (9 + extraBend) * hinge;
+  const thigh = 34 * hinge;
+  const torso = 51 * hinge;
+  const ankle = { x: 0, y: 0 };
+  const knee = limb(ankle, 0.246, shin);
+  const hip = limb(knee, 0.248, -thigh);
+  const shoulder = limb(hip, 0.303, torso);
+  const elbow = limb(shoulder, 0.174, 180 - arm + 3);
+  const wrist = limb(elbow, 0.18, 180 - arm - 3);
+  const phase: Phase = t < 0.21 ? "Backswing" : t < 0.48 ? "Drive" : t < 0.67 ? "Finish" : "Return";
+  return {
+    time: duration * t,
+    hip: thigh + torso,
+    knee: shin + thigh,
+    phase,
+    pose: {
+      ankle,
+      knee,
+      hip,
+      shoulder,
+      elbow,
+      wrist,
+      ear: limb(shoulder, 0.123, torso + 5),
+      toe: { x: 0.126, y: 0.038 }
+    }
+  };
+}
 function example(number: number, duration: number, extraBend: number): Rep {
-  const samples = Array.from({ length: 101 }, (_, index): MotionSample => {
-    const t = index / 100;
-    const elapsed = ((index + 80) % 100) / 100;
-    // Stand by 48%, stay tall until 76%. The bell keeps moving as the
-    // torso settles, turning at 64% without pausing in mid-air.
-    const hinge = 1 - excursion(elapsed, 0.28, 0.44);
-    const arm = -15 + 101 * excursion(elapsed, 0.44, 0.56);
-    const shin = (9 + extraBend) * hinge;
-    const thigh = 34 * hinge;
-    const torso = 51 * hinge;
-    const ankle = { x: 0, y: 0 };
-    const knee = limb(ankle, 0.246, shin);
-    const hip = limb(knee, 0.248, -thigh);
-    const shoulder = limb(hip, 0.303, torso);
-    const elbow = limb(shoulder, 0.174, 180 - arm + 3);
-    const wrist = limb(elbow, 0.18, 180 - arm - 3);
-    const phase: Phase = index < 21 ? "Backswing" : index < 48 ? "Drive" : index < 67 ? "Finish" : "Return";
-    return {
-      time: duration * t,
-      hip: thigh + torso,
-      knee: shin + thigh,
-      phase,
-      pose: {
-        ankle,
-        knee,
-        hip,
-        shoulder,
-        elbow,
-        wrist,
-        ear: limb(shoulder, 0.123, torso + 5),
-        toe: { x: 0.126, y: 0.038 }
-      }
-    };
-  });
+  const samples = Array.from({ length: 101 }, (_, i) => swingSample(i / 100, duration, extraBend));
   return { number, samples };
 }
 

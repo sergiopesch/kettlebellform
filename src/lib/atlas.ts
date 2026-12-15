@@ -1,4 +1,5 @@
 import * as T from "three";
+import { tissueMaterial } from "./atlasMaterial";
 import atlasUrl from "../assets/atlas.bin?url";
 import type { BindPose, Rig } from "./athleteRig";
 
@@ -21,6 +22,43 @@ function displayName(name: string) {
   return side ? structure + " · " + side : structure;
 }
 
+// Area-weighted normals for the indexed atlas. Accumulate straight into
+// the packed Float32 buffer to avoid millions of generic attribute calls
+// while the viewer is waiting for the first frame.
+function vertexNormals(position: Float32Array, index: Uint32Array) {
+  const normal = new Float32Array(position.length);
+  for (let i = 0; i < index.length; i += 3) {
+    const a = 3 * index[i],
+      b = 3 * index[i + 1],
+      c = 3 * index[i + 2];
+    const x = position[c] - position[b],
+      y = position[c + 1] - position[b + 1],
+      z = position[c + 2] - position[b + 2];
+    const u = position[a] - position[b],
+      v = position[a + 1] - position[b + 1],
+      w = position[a + 2] - position[b + 2];
+    const nx = y * w - z * v,
+      ny = z * u - x * w,
+      nz = x * v - y * u;
+    for (let j = i; j < i + 3; j++) {
+      const k = 3 * index[j];
+      normal[k] += nx;
+      normal[k + 1] += ny;
+      normal[k + 2] += nz;
+    }
+  }
+  for (let i = 0; i < normal.length; i += 3) {
+    const x = normal[i],
+      y = normal[i + 1],
+      z = normal[i + 2];
+    const scale = 1 / (Math.sqrt(x * x + y * y + z * z) || 1);
+    normal[i] = x * scale;
+    normal[i + 1] = y * scale;
+    normal[i + 2] = z * scale;
+  }
+  return new T.BufferAttribute(normal, 3);
+}
+
 export function decodeAtlas(buffer: ArrayBuffer) {
   const size = new DataView(buffer).getUint32(0, true);
   const header: Header = JSON.parse(new TextDecoder().decode(new Uint8Array(buffer, 4, size)));
@@ -30,10 +68,18 @@ export function decodeAtlas(buffer: ArrayBuffer) {
     offset += length;
     return stream;
   }
-  // Copy unaligned two-byte streams into aligned typed arrays.
+  // The manifest can leave these streams unaligned. DataView reads the
+  // little-endian source in place without a second copy or boxed values.
+  function words(count: number) {
+    const view = new DataView(buffer, offset, count * 2);
+    offset += view.byteLength;
+    return view;
+  }
   function shorts(count: number, scale: number) {
-    const stream = new Int16Array(bytes(count * 2).slice().buffer);
-    return Float32Array.from(stream, (x) => x / scale);
+    const stream = words(count);
+    const values = new Float32Array(count);
+    for (let i = 0; i < count; i++) values[i] = stream.getInt16(i * 2, true) / scale;
+    return values;
   }
   const joints = Object.keys(header.bind) as (keyof BindPose)[];
   const bind = Object.fromEntries(
@@ -43,8 +89,10 @@ export function decodeAtlas(buffer: ArrayBuffer) {
   const catalog: AtlasPart[] = [];
   const surfaces = header.surfaces.map(({ kind, parts, vertices: n, triangles }) => {
     const geometry = new T.BufferGeometry();
-    geometry.setAttribute("position", new T.BufferAttribute(shorts(n * 3, 16000), 3));
-    geometry.setAttribute("uv", new T.BufferAttribute(shorts(n * 2, 60000), 2));
+    const position = shorts(n * 3, 16000);
+    geometry.setAttribute("position", new T.BufferAttribute(position, 3));
+    const uv = shorts(n * 2, 60000);
+    geometry.setAttribute("uv", new T.BufferAttribute(uv, 2));
     const skin = bytes(n * 3),
       tissue = bytes(n * 2),
       ao = bytes(n);
@@ -60,8 +108,8 @@ export function decodeAtlas(buffer: ArrayBuffer) {
       samples[3 * i + 1] = tissue[2 * i + 1];
       samples[3 * i + 2] = ao[i];
     }
-    const local = new Uint16Array(bytes(triangles * 6).slice().buffer);
-    const indices = new Uint32Array(local.length);
+    const local = words(triangles * 3);
+    const indices = new Uint32Array(triangles * 3);
     const structures = new Uint16Array(n);
     let start = 0,
       index = 0;
@@ -81,7 +129,7 @@ export function decodeAtlas(buffer: ArrayBuffer) {
       const box = new T.Box3(),
         influences = new Set<number>();
       for (let i = start; i < start + count; i++) {
-        box.expandByPoint(point.fromBufferAttribute(geometry.getAttribute("position"), i));
+        box.expandByPoint(point.fromArray(position, 3 * i));
         influences.add(ids[4 * i]);
         if (weights[4 * i + 1]) influences.add(ids[4 * i + 1]);
       }
@@ -94,11 +142,24 @@ export function decodeAtlas(buffer: ArrayBuffer) {
         firstVertex: start,
         vertices: count
       });
-      catalog.push({ name: displayName(name), kind });
+      // The major axis of a broad abdominal sheet is almost vertical.
+      // Give the two illustrated oblique layers opposing diagonal grain
+      // around the trunk. These are illustrative directions, like the
+      // principal-axis texture of the other muscles, not measurements.
+      if (/^(External|Internal) abdominal oblique muscle/.test(name)) {
+        const direction = name.startsWith("External") ? 1 : -1;
+        for (let i = start; i < start + count; i++) {
+          const y = position[3 * i + 1] - 1;
+          uv[2 * i] = Math.abs(position[3 * i]) - direction * y * 0.52;
+          uv[2 * i + 1] = position[3 * i + 2] + direction * y * 0.63;
+        }
+      }
+      const label = displayName(name);
+      catalog.push({ name: label, kind });
       structures.fill(names.length, start, start + count);
-      names.push(displayName(name));
+      names.push(label);
       const end = index + 3 * faces;
-      for (; index < end; index++) indices[index] = local[index] + start;
+      for (; index < end; index++) indices[index] = local.getUint16(index * 2, true) + start;
       start += count;
     }
     if (start !== n || index !== indices.length) throw new Error("Incomplete anatomy data");
@@ -107,7 +168,7 @@ export function decodeAtlas(buffer: ArrayBuffer) {
     geometry.setAttribute("skinWeight", new T.BufferAttribute(weights, 4, true));
     geometry.setAttribute("tissue", new T.BufferAttribute(samples, 3));
     geometry.setAttribute("structure", new T.BufferAttribute(structures, 1));
-    geometry.computeVertexNormals();
+    geometry.setAttribute("normal", vertexNormals(position, indices));
     return { kind, geometry, bounds };
   });
   if (offset !== buffer.byteLength) throw new Error("Unexpected atlas data");
@@ -122,102 +183,6 @@ export async function loadAtlas() {
 }
 
 type Atlas = ReturnType<typeof decodeAtlas>;
-
-function tissueMaterial(bone: boolean, region: T.IUniform<number>, selected: T.IUniform<number>) {
-  const material = new T.MeshStandardMaterial({
-    roughness: bone ? 0.5 : 0.455,
-    side: T.DoubleSide
-  });
-  material.customProgramCacheKey = () => (bone ? "osseous" : "muscle");
-  material.onBeforeCompile = (shader) => {
-    shader.uniforms.region = region;
-    shader.uniforms.selected = selected;
-    const varyings = "varying vec4 surface; varying vec2 transverse;\n";
-    shader.vertexShader =
-      varyings +
-      "attribute vec3 tissue; attribute float structure;\n" +
-      shader.vertexShader.replace(
-        "#include <begin_vertex>",
-        `#include <begin_vertex>
-        surface = vec4(tissue.x / 255.0, tissue.y, tissue.z / 255.0, structure);
-        transverse = uv;`
-      );
-    shader.fragmentShader =
-      varyings +
-      `uniform float region; uniform float selected;
-       // Compact value noise in the transverse plane. Unlike screen-space
-       // noise the texture remains fixed to each muscle as the rig moves.
-       float fleck(vec2 p) {
-         vec3 q = fract(p.xyx * vec3(.1031,.1030,.0973));
-         q += dot(q,q.yzx + 33.33);
-         return fract((q.x + q.y)*q.z);
-       }
-       float fibres(vec2 p){
-         vec2 cell = floor(p);
-         vec2 f = fract(p);
-         vec2 fade = f*f*(3.0 - 2.0*f);
-         float a = mix(fleck(cell),fleck(cell+vec2(1.,0.)),fade.x);
-         float b = mix(fleck(cell+vec2(0.,1.)),fleck(cell+vec2(1.)),fade.x);
-         return mix(a,b,fade.y)-.5;
-       }
-      ` +
-      shader.fragmentShader
-        .replace(
-          "#include <color_fragment>",
-          `#include <color_fragment>
-        vec2 st = transverse * 1000.0;
-        float mottling = fibres(st*.16 + surface.w);
-        float connective = smoothstep(0.06,0.94,surface.x + mottling*.13);
-        ${
-          bone
-            ? `
-          vec3 tint = mix(vec3(.78,.64,.46), vec3(.57,.71,.76), connective) * (1.+mottling*.105);
-          float relief = .08*mottling;
-        `
-            : `
-          // Millimetre-scale strands follow the local long axis in bind space.
-          // Suppress frequencies approaching a pixel to avoid shimmering on playback.
-          vec2 cords = st + vec2(.8,-.45)*mottling;
-          float frequency = max(length(dFdx(st)),length(dFdy(st)));
-          float bundles = fibres(cords*.52 + surface.w) * (1.0-smoothstep(.9,3.7,frequency));
-          float strands = fibres(cords*1.68) * (1.0-smoothstep(.36,1.25,frequency));
-          float relief = .48*bundles + .55*strands + .22*mottling;
-          vec3 muscle = mix(vec3(.29,.021,.018),vec3(.57,.096,.062),
-            .53 + .25*sin(surface.w*4.1) + mottling*.22);
-          vec3 tint = mix(muscle,vec3(.78,.67,.53),connective) * (1.0+relief);
-          if (region>0.0) {
-            if (abs(surface.y-region)<.25) tint = vec3(.47,.93,.068) * (1.0+relief);
-            else if (abs(surface.y-region-1.0)<.25) tint = vec3(.10,.43,.99) * (1.0+relief);
-            else tint *= .52;
-          }
-        `
-        }
-        if (selected > 0.0 && abs(surface.w-selected) < .25) tint = vec3(.56,.98,.07);
-        float occlusion = mix(.17,1.0,pow(surface.z, .82));
-        diffuseColor.rgb = tint * occlusion;
-      `
-        )
-        .replace(
-          "#include <roughnessmap_fragment>",
-          `#include <roughnessmap_fragment>
-      roughnessFactor = clamp(roughnessFactor - .075*connective + relief*.13,.27,.65);
-      `
-        )
-        .replace(
-          "#include <normal_fragment_maps>",
-          `#include <normal_fragment_maps>
-        // Perturb the view-space normal with filtered submillimetre relief.
-        // A determinant guard handles edge-on fragments and tiny triangles.
-        vec3 dx = dFdx(-vViewPosition), dy = dFdy(-vViewPosition);
-        vec3 r1 = cross(dy,normal), r2 = cross(normal,dx);
-        float area = dot(dx,r1);
-        vec3 detail = dFdx(relief)*r1 + dFdy(relief)*r2;
-        normal = normalize(normal - sign(area)*.00034*detail/max(abs(area),1e-9));
-      `
-        );
-  };
-  return material;
-}
 
 export function createAtlas(atlas: Atlas, ghost: boolean) {
   const group = new T.Group();
@@ -453,46 +418,84 @@ export function createAtlas(atlas: Atlas, ghost: boolean) {
       if (obj instanceof T.Mesh) setPlane(obj.material);
     });
   }
-  function identify(ray: T.Raycaster, obstruction?: T.Object3D | null) {
+  // The atlas shares indexed vertices. Skin only the candidate structures
+  // and only once per vertex, reusing one small scratch array across taps.
+  // Atlas meshes bind at identity, so boneWorld * inverseBind yields a
+  // world-space point directly, including transforms of the parent group.
+  const posed: T.Vector3[] = [];
+  function identify(raycaster: T.Raycaster, obstruction?: T.Object3D | null) {
     group.updateMatrixWorld();
     const transforms = bones.map((bone, i) =>
       new T.Matrix4().multiplyMatrices(bone.matrixWorld, skeleton.boneInverses[i])
     );
+    const { ray, near, far } = raycaster;
     const box = new T.Box3(),
       working = new T.Box3();
+    const point = new T.Vector3(),
+      blended = new T.Vector3();
     const hits: T.Intersection[] = [];
-    if (obstruction?.visible) ray.intersectObject(obstruction, true, hits);
-    if (eyes.visible) ray.intersectObject(eyes, true, hits);
+    if (obstruction?.visible) raycaster.intersectObject(obstruction, true, hits);
+    if (eyes.visible) raycaster.intersectObject(eyes, true, hits);
+    const clipped = (mesh: T.Mesh, p: T.Vector3) =>
+      section &&
+      !Array.isArray(mesh.material) &&
+      mesh.material.clippingPlanes &&
+      section.distanceToPoint(p) < 0;
+    let nearest = far;
+    for (const hit of hits) {
+      if (hit.object instanceof T.Mesh && !clipped(hit.object, hit.point))
+        nearest = Math.min(nearest, hit.distance);
+    }
+
+    // Test from front to back. Once we hit the surface, structures with
+    // their closest possible vertex behind that hit cannot affect picking.
+    const candidates: { mesh: T.SkinnedMesh; part: Part; distance: number }[] = [];
     for (const { mesh, bounds } of surfaces) {
       if (!mesh.visible) continue;
-      const geometry = mesh.geometry;
-      const { start, count } = geometry.drawRange;
-      try {
-        for (const part of bounds) {
-          if (part.start < start || part.start >= start + count) continue;
-          box.makeEmpty();
-          for (const id of part.joints) box.union(working.copy(part.box).applyMatrix4(transforms[id]));
-          if (!ray.ray.intersectsBox(box)) continue;
-          geometry.setDrawRange(part.start, part.count);
-          mesh.raycast(ray, hits);
-        }
-      } finally {
-        geometry.setDrawRange(start, count);
+      const { start, count } = mesh.geometry.drawRange;
+      for (const part of bounds) {
+        if (part.start < start || part.start >= start + count) continue;
+        box.makeEmpty();
+        for (const id of part.joints) box.union(working.copy(part.box).applyMatrix4(transforms[id]));
+        if (!ray.intersectBox(box, point)) continue;
+        const distance = box.containsPoint(ray.origin) ? 0 : ray.origin.distanceTo(point);
+        if (distance <= nearest) candidates.push({ mesh, part, distance });
       }
     }
-    const hit = hits
-      .sort((a, b) => a.distance - b.distance)
-      .find(
-        ({ object, point }) =>
-          !section ||
-          !(object instanceof T.Mesh) ||
-          !object.material.clippingPlanes ||
-          section.distanceToPoint(point) >= 0
-      );
+    candidates.sort((a, b) => a.distance - b.distance);
     clear();
-    if (hit?.face && hit.object instanceof T.SkinnedMesh) {
-      picked = { mesh: hit.object, vertex: hit.face.a };
-      currentId = selected.value = hit.object.geometry.getAttribute("structure").getX(hit.face.a);
+    for (const { mesh, part, distance } of candidates) {
+      if (distance > nearest) break;
+      const { position, skinIndex, skinWeight } = mesh.geometry.attributes;
+      const { firstVertex, vertices, start, count, id } = part;
+      // Only the first two skin weights are populated by the atlas builder.
+      for (let i = 0; i < vertices; i++) {
+        const v = firstVertex + i;
+        const target = (posed[i] ??= new T.Vector3());
+        target.fromBufferAttribute(position, v);
+        const t = skinWeight.getY(v);
+        if (t) blended.copy(target).applyMatrix4(transforms[skinIndex.getY(v)]);
+        target.applyMatrix4(transforms[skinIndex.getX(v)]);
+        if (t) target.lerp(blended, t);
+      }
+      const indices = mesh.geometry.index!.array;
+      for (let i = start; i < start + count; i += 3) {
+        if (
+          !ray.intersectTriangle(
+            posed[indices[i] - firstVertex],
+            posed[indices[i + 1] - firstVertex],
+            posed[indices[i + 2] - firstVertex],
+            false,
+            point
+          )
+        )
+          continue;
+        const d = ray.origin.distanceTo(point);
+        if (d < near || d > nearest || clipped(mesh, point)) continue;
+        nearest = d;
+        picked = { mesh, vertex: indices[i] };
+        currentId = selected.value = id;
+      }
     }
     return atlas.names[selected.value];
   }

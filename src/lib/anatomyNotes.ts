@@ -2,6 +2,9 @@
 // The swing observations are prompts to explore a model, never EMG estimates.
 const sections = {
   skull: "7-2-the-skull",
+  vision: "14-1-sensory-perception",
+  airway: "22-1-organs-and-structures-of-the-respiratory-system",
+  teeth: "23-3-the-mouth-pharynx-and-esophagus",
   spine: "7-3-the-vertebral-column",
   ribs: "7-4-the-thoracic-cage",
   shoulder: "8-1-the-pectoral-girdle",
@@ -22,8 +25,9 @@ const entries = new Map<string, AnatomyNote>();
 // cannot inherit an action just because it shares part of a name.
 function note(section: keyof typeof sections, names: string | string[], action: string, context: string) {
   const source = "https://openstax.org/books/anatomy-and-physiology-2e/pages/" + sections[section];
+  const entry = { action, context, source };
   for (const name of typeof names === "string" ? [names] : names) {
-    entries.set(name.toLowerCase(), { action, context, source });
+    entries.set(name.toLowerCase(), entry);
   }
 }
 
@@ -46,7 +50,7 @@ note(
 note(
   "lower",
   "Gluteus medius muscle",
-  "Moves the thigh out to the side and helps steady the pelvis.",
+  "Moves the thigh out to the side and helps keep the pelvis level on one leg.",
   "Turn to the back view to see its position above the hip. Stance width is built into the model."
 );
 note(
@@ -81,9 +85,21 @@ note(
 );
 note(
   "lower",
-  ["Vastus lateralis muscle", "Vastus medialis muscle", "Vastus intermedius muscle"],
-  "This part of the quadriceps extends the knee through the kneecap.",
-  "Compare the knee bend of two reps at the deepest hinge. The hip angle can be similar."
+  "Vastus lateralis muscle",
+  "The outer quadriceps muscle pulls on the kneecap to straighten the knee.",
+  "Watch the angle between thigh and shin open as you move from backswing to finish."
+);
+note(
+  "lower",
+  "Vastus medialis muscle",
+  "This inner part of the quadriceps straightens the knee.",
+  "Follow its lower fibres along the inner edge of the kneecap."
+);
+note(
+  "lower",
+  "Vastus intermedius muscle",
+  "Lies beneath rectus femoris and straightens the knee.",
+  "Compare its path from the thigh bone with rectus femoris, which starts on the pelvis."
 );
 note(
   "lower",
@@ -111,9 +127,15 @@ note(
 );
 note(
   "lower",
-  ["Psoas major", "Iliacus muscle"],
-  "Forms part of the iliopsoas, which flexes the hip.",
-  "The hip folds as the hands swing back. That motion alone cannot show which muscles produced it."
+  "Psoas major",
+  "Runs from the lower spine to the thigh bone and helps bend the hip.",
+  "Compare its upper attachment with iliacus, which starts inside the pelvis."
+);
+note(
+  "lower",
+  "Iliacus muscle",
+  "Runs from inside the pelvis to the thigh bone. With psoas major it flexes the hip.",
+  "Watch the thigh and trunk draw closer as the hips fold into the backswing."
 );
 note(
   "lower",
@@ -242,9 +264,15 @@ note(
 );
 note(
   "abdomen",
-  ["External abdominal oblique muscle", "Internal abdominal oblique muscle"],
-  "Helps turn and side-bend the trunk.",
-  "Trace the diagonal fibres between ribs and pelvis. The two-hand replay assumes a symmetric grip."
+  "External abdominal oblique muscle",
+  "Helps bend the trunk to the same side and turn it to the opposite side.",
+  "Follow the outer layer down and inward from the ribs. The swing model assumes a symmetric grip."
+);
+note(
+  "abdomen",
+  "Internal abdominal oblique muscle",
+  "Helps turn and bend the trunk to the same side.",
+  "Compare its fibre direction with the external oblique immediately above it."
 );
 note(
   "abdomen",
@@ -336,7 +364,7 @@ note(
 note(
   "upper",
   "Latissimus dorsi muscle",
-  "Extends the upper arm and draws it toward the trunk.",
+  "Pulls the upper arm back and toward the trunk. It can also turn the arm inward.",
   "Watch the upper arm come back toward the ribs as the hands travel into the backswing."
 );
 note(
@@ -376,7 +404,7 @@ note(
 note(
   "upper",
   "Serratus anterior muscle",
-  "Helps the shoulder blade glide forward around the rib cage.",
+  "Draws the shoulder blade forward and helps it rotate upward as the arm rises.",
   "Trace its attachments along the ribs. Independent shoulder blade motion is outside this model."
 );
 note(
@@ -459,14 +487,20 @@ note(
 );
 note(
   "upper",
-  ["Brachialis muscle", "Brachioradialis muscle"],
-  "Bends the elbow by drawing the forearm toward the upper arm.",
-  "Follow the elbow through the drive. Compare the small change there with the larger hip motion."
+  "Brachialis muscle",
+  "Bends the elbow by pulling on the ulna, even when the palm faces down.",
+  "Find it beneath the biceps and follow it across the front of the elbow."
+);
+note(
+  "upper",
+  "Brachioradialis muscle",
+  "Bends the elbow, especially with the thumb pointing up.",
+  "Follow the long outer forearm muscle toward the thumb side of the wrist."
 );
 note(
   "upper",
   "Long head of triceps brachii",
-  "Straightens the elbow and also crosses the shoulder.",
+  "Straightens the elbow and helps draw the upper arm back at the shoulder.",
   "Trace the back of the arm as the hands descend. Both elbow and shoulder affect its position."
 );
 note(
@@ -491,24 +525,32 @@ note(
 // Wrist and grip
 note(
   "upper",
-  [
-    "Flexor carpi radialis",
-    "Humeral head of flexor carpi ulnaris",
-    "Ulnar head of flexor carpi ulnaris",
-    "Palmaris longus muscle"
-  ],
-  "Helps bend the wrist toward the palm.",
-  "Follow the dotted path. It shows how the wrists travel, without measuring how they bend."
+  "Flexor carpi radialis",
+  "Flexes the wrist and draws the hand toward the thumb side.",
+  "Trace the tendon toward the thumb side of the handle. Wrist bend is preset."
 );
 note(
   "upper",
-  [
-    "Extensor carpi radialis longus",
-    "Extensor carpi radialis brevis",
-    "Humeral head of extensor carpi ulnaris",
-    "Ulnar head of extensor carpi ulnaris"
-  ],
-  "Extends the wrist toward the back of the hand.",
+  ["Humeral head of flexor carpi ulnaris", "Ulnar head of flexor carpi ulnaris"],
+  "Flexes the wrist and draws the hand toward the little-finger side.",
+  "Look for its tendon at the little-finger side of the wrist beside the handle."
+);
+note(
+  "upper",
+  "Palmaris longus muscle",
+  "Helps flex the wrist and tighten the sheet of connective tissue across the palm.",
+  "Look for the thin tendon at the front of the wrist. Some people lack this muscle."
+);
+note(
+  "upper",
+  ["Extensor carpi radialis longus", "Extensor carpi radialis brevis"],
+  "Extends the wrist and draws the hand toward the thumb side.",
+  "Look for the pair of tendons passing along the back of the wrist."
+);
+note(
+  "upper",
+  ["Humeral head of extensor carpi ulnaris", "Ulnar head of extensor carpi ulnaris"],
+  "Extends the wrist and draws the hand toward the little-finger side.",
   "Look at the hand where it meets the forearm. Wrist position and grip are fixed on this model."
 );
 note(
@@ -654,7 +696,7 @@ note(
 note(
   "joints",
   "Patella",
-  "The kneecap slides over the thigh bone as the quadriceps straighten the knee.",
+  "The kneecap improves the leverage of the quadriceps as they straighten the knee.",
   "Use it to find the front of the knee. Its glide is simplified in this replay."
 );
 note(
@@ -797,24 +839,27 @@ note(
   "The second neck vertebra provides a pivot for turning the head.",
   "Turning the camera around the model does not reveal the lifter’s neck rotation."
 );
-const levels = [
-  "C3",
-  "C4",
-  "C5",
-  "C6",
-  "C7",
-  ...Array.from({ length: 12 }, (_, i) => "T" + (i + 1)),
-  "L1",
-  "L2",
-  "L3",
-  "L4",
-  "L5"
-];
+const cervical = ["C3", "C4", "C5", "C6", "C7"];
+const thoracic = Array.from({ length: 12 }, (_, i) => "T" + (i + 1));
+const lumbar = ["L1", "L2", "L3", "L4", "L5"];
+const levels = [...cervical, ...thoracic, ...lumbar];
 note(
   "spine",
-  levels.map((level) => "Vertebra " + level),
-  "Part of the column of bones that supports the trunk and protects the spinal canal.",
-  "Compare the whole trunk at the hinge and finish. The rig cannot track a single vertebra."
+  cervical.map((level) => "Vertebra " + level),
+  "A neck vertebra supporting the head and surrounding the spinal canal.",
+  "Compare the head and torso through the hinge. Neck motion is simplified."
+);
+note(
+  "spine",
+  thoracic.map((level) => "Vertebra " + level),
+  "A spinal bone that connects to the ribs at the back of the chest.",
+  "Follow a rib back toward the spine. The model moves the chest as one unit."
+);
+note(
+  "spine",
+  lumbar.map((level) => "Vertebra " + level),
+  "A large weight-bearing spinal bone between the rib cage and pelvis.",
+  "Watch the pelvis and trunk tilt. The rig cannot track a single vertebra."
 );
 note(
   "spine",
@@ -825,9 +870,21 @@ note(
 const ribs = [...digits, "Sixth", "Seventh", "Eighth", "Ninth", "Tenth", "Eleventh", "Twelfth"];
 note(
   "ribs",
-  ribs.map((n) => n + " rib"),
-  "A curved bone that joins the thoracic spine and helps form the chest wall.",
-  "Follow the rib cage as the torso rises. The replay moves the ribs together."
+  ribs.slice(0, 7).map((n) => n + " rib"),
+  "This rib joins the spine at the back and links to the breastbone through its own cartilage.",
+  "Follow its curve around the chest as the torso rises."
+);
+note(
+  "ribs",
+  ribs.slice(7, 10).map((n) => n + " rib"),
+  "This rib connects to the breastbone indirectly through the cartilage of the rib above.",
+  "Look at the sloping edge of the lower rib cage just above the abdomen."
+);
+note(
+  "ribs",
+  ribs.slice(10).map((n) => n + " rib"),
+  "A floating rib attaches to the spine with a free end in the abdominal wall.",
+  "Find the shorter ribs at the back of the waist, above the pelvis."
 );
 note(
   "ribs",
@@ -837,9 +894,21 @@ note(
 );
 note(
   "ribs",
-  ["Manubrium of sternum", "Body of sternum", "Xiphoid process"],
-  "Part of the breastbone at the front midline of the chest.",
+  "Manubrium of sternum",
+  "The broad upper end of the breastbone meets both collarbones.",
+  "Trace each collarbone from this central point out toward the shoulder."
+);
+note(
+  "ribs",
+  "Body of sternum",
+  "The long central portion of the breastbone anchors cartilage from several ribs.",
   "Use this landmark to compare the direction the chest faces at the hinge and finish."
+);
+note(
+  "ribs",
+  "Xiphoid process",
+  "The small lower tip of the breastbone sits where the ribs form an arch.",
+  "Look at the midpoint of the arch above the abdominal wall."
 );
 note(
   "skull",
@@ -858,4 +927,543 @@ note(
   "Mandible",
   "The lower jaw moves against the temporal bones when the mouth opens and closes.",
   "The jaw moves with the head on this model. A pose estimate cannot show jaw tension."
+);
+
+// Shoulder, palm and trunk landmarks
+note(
+  "upper",
+  "Levator scapulae",
+  "Lifts the upper inner corner of the shoulder blade toward the neck.",
+  "Look from behind at its path toward the upper neck. The model moves the blade with the trunk."
+);
+note(
+  "upper",
+  "Palmar aponeurosis",
+  "This tough sheet of connective tissue fans out from the wrist across the palm.",
+  "Compare the broad sheet under the handle with the narrow tendons entering the fingers."
+);
+note(
+  "upper",
+  "Superficial transverse metacarpal ligament",
+  "Connective fibres cross the palm near the bases of the fingers.",
+  "Find the band running across the hand where the fingers curl around the handle."
+);
+note(
+  "back",
+  [
+    "Anterior layer of thoracolumbar fascia",
+    "Middle layer of thoracolumbar fascia",
+    "Posterior layer of thoracolumbar fascia"
+  ],
+  "One of the sheets of connective tissue surrounding the deep muscles of the lower back.",
+  "Compare the layers around the spine as the trunk tilts. Their shape cannot show tissue tension."
+);
+note(
+  "back",
+  ["Interspinales colli muscles", "Interspinales thoracis muscles", "Interspinales lumborum muscles"],
+  "Short muscles link the rear projections of adjacent vertebrae and assist spinal extension.",
+  "Find these near the midline. The animation groups several vertebrae together."
+);
+note(
+  "back",
+  [
+    "Dorsal parts of lateral intertransversarii lumborum muscles",
+    "Ventral parts of lateral intertransversarii lumborum muscles"
+  ],
+  "Link adjacent lumbar vertebrae at the sides and help steady the lower spine.",
+  "Compare their position with the interspinales closer to the midline."
+);
+note(
+  "back",
+  "Rotatores",
+  "These deep muscles run diagonally between nearby vertebrae and help steady the spine.",
+  "Look along the spine from behind. The model cannot resolve rotation at each level."
+);
+note(
+  "abdomen",
+  "Innermost intercostal muscles",
+  "The deepest of three muscle layers between the ribs helps move the chest wall.",
+  "Compare the three layers between adjacent ribs. The replay moves the rib cage as a unit."
+);
+note(
+  "abdomen",
+  "Transversus thoracis muscle",
+  "Runs from the inside of the breastbone to the cartilage of several ribs.",
+  "Look behind the breastbone at the front of the chest. The replay omits breathing motion."
+);
+note(
+  "abdomen",
+  ["Levatores breves costarum", "Levatores longi costarum"],
+  "Small muscles running from the spine to the ribs can help raise the ribs.",
+  "The shorter slips reach the next rib below, while the longer slips cross an extra rib."
+);
+note(
+  "abdomen",
+  "Serratus posterior superior muscle",
+  "A thin muscle extending from the lower neck and upper back to the upper ribs.",
+  "Find the upper ribs behind the shoulder blades and trace the fibres toward the spine."
+);
+note(
+  "abdomen",
+  "Serratus posterior inferior muscle",
+  "Spans the lower back and the four lowest ribs.",
+  "Compare its position at the base of the rib cage with serratus posterior superior."
+);
+note(
+  "abdomen",
+  "Pyramidalis muscle",
+  "This small triangular muscle can tighten the midline seam of the abdominal wall.",
+  "Look just above the pubic bone. This muscle varies between people."
+);
+note(
+  "abdomen",
+  "Inguinal ligament",
+  "A band of connective tissue runs from the front of the hip bone to the pubic bone.",
+  "Locate the crease between the abdomen and the thigh as the model bends at the hip."
+);
+note(
+  "abdomen",
+  "Tendinous arch of levator ani",
+  "This thickening of fascia provides an attachment for part of the pelvic floor.",
+  "Trace it along the inside of the pelvis. The animation cannot assess pelvic floor function."
+);
+
+// Knee, lower leg and small structures of the foot
+note(
+  "lower",
+  "Adductor minimus",
+  "This short upper part of the adductor group helps draw the thigh inward.",
+  "Look high on the inner thigh beside adductor magnus. The model uses a preset stance."
+);
+note(
+  "lower",
+  "Popliteus muscle",
+  "Helps unlock the straight knee to begin bending it.",
+  "Look behind the knee as it starts to bend. The replay simplifies rotation of the shin."
+);
+note(
+  "joints",
+  "Medial patellar retinaculum",
+  "Fibrous tissue on the inside of the knee helps steady the kneecap.",
+  "Compare the bands on either side of the kneecap as the knee bends."
+);
+note(
+  "joints",
+  "Lateral patellar retinaculum",
+  "Fibrous tissue on the outside of the knee helps steady the kneecap.",
+  "Look where the band meets the outer edge of the kneecap. The model simplifies its glide."
+);
+note(
+  "lower",
+  "Fibularis tertius muscle",
+  "Helps lift the front of the foot and turn the sole outward.",
+  "Find its tendon at the outer edge of the foot. Some people lack this muscle."
+);
+note(
+  "lower",
+  "Flexor retinaculum of ankle",
+  "This band holds tendons close to the inner ankle behind the end of the tibia.",
+  "Look behind the inner ankle bump as the shin tips forward over the foot."
+);
+note(
+  "lower",
+  ["Superior fibular retinaculum", "Inferior fibular retinaculum"],
+  "A connective band guides the fibularis tendons around the outer ankle.",
+  "Follow the tendons from behind the outer ankle bump toward the foot."
+);
+note(
+  "leg",
+  "Sesamoid bones of foot",
+  "Small bones embedded in tendons beneath the base of the big toe.",
+  "Locate them at the ball of the foot. Their position cannot reveal pressure on the sole."
+);
+note(
+  "leg",
+  "Superficial transverse metatarsal ligament",
+  "A band of connective tissue runs across the forefoot near the bases of the toes.",
+  "Trace it across the ball of the planted foot."
+);
+note(
+  "lower",
+  "Abductor hallucis",
+  "Draws the big toe away from the second toe and helps bend it at its base.",
+  "Follow the inside edge of the foot from heel to big toe."
+);
+note(
+  "lower",
+  ["Oblique head of adductor hallucis", "Transverse head of adductor hallucis"],
+  "Pulls the big toe toward the second toe.",
+  "Find the two heads approaching the big toe from different directions under the forefoot."
+);
+note(
+  "lower",
+  "Extensor hallucis brevis",
+  "This short muscle lifts the big toe at its base.",
+  "Follow it across the top of the foot. The model holds the toes in place."
+);
+note(
+  "lower",
+  "Abductor digiti minimi of foot",
+  "Draws the little toe away from the fourth toe.",
+  "Trace it along the outer edge of the foot from the heel."
+);
+note(
+  "lower",
+  "Flexor digiti minimi of foot",
+  "Bends the little toe where it meets the foot.",
+  "Look beneath the outer side of the ball of the foot."
+);
+note(
+  "lower",
+  "Opponens digiti minimi muscle of foot",
+  "A variable muscle alongside the fifth metatarsal on the little-toe side of the foot.",
+  "Locate it on the outer edge of the sole beside the little toe flexor."
+);
+note(
+  "lower",
+  "Quadratus plantae muscle",
+  "Assists the long toe flexor in bending the four smaller toes.",
+  "Look for this deep muscle running from the heel to the long flexor tendon."
+);
+note(
+  "lower",
+  "Lumbrical muscles of foot",
+  "Bend the four smaller toes at their bases and help straighten their other joints.",
+  "Compare the small muscles near the toes with the longer tendons running along the sole."
+);
+note(
+  "lower",
+  "Dorsal interossei muscles of foot",
+  "Spread the middle toes away from the line of the second toe.",
+  "Find these muscles in the spaces between the long bones of the foot."
+);
+note(
+  "lower",
+  "Plantar interossei muscles",
+  "Draw the third, fourth and fifth toes toward the second toe.",
+  "Compare their position on the sole with the dorsal interossei above them."
+);
+
+// Neck and throat
+note(
+  "back",
+  "Longus colli muscle",
+  "Runs along the front of the neck vertebrae and helps flex the neck.",
+  "Trace its course along the spine. The replay cannot measure motion at each neck joint."
+);
+note(
+  "back",
+  "Longus capitis muscle",
+  "Reaches from the upper neck to the skull and helps tip the head forward.",
+  "Compare its upper attachment with longus colli, which stays on the spine."
+);
+note(
+  "back",
+  "Rectus anterior capitis muscle",
+  "Helps nod the head forward where the skull meets the first neck vertebra.",
+  "Find this short muscle in front of the joint beneath the skull."
+);
+note(
+  "back",
+  "Rectus lateralis capitis muscle",
+  "Helps tilt the head sideways at the top of the neck.",
+  "Locate it beside the joint between the skull and the first vertebra."
+);
+note(
+  "back",
+  ["Rectus posterior major capitis muscle", "Rectus posterior minor capitis muscle"],
+  "A short muscle beneath the back of the skull helps tip the head backward.",
+  "Compare the larger muscle reaching the second vertebra with the smaller one reaching the first."
+);
+note(
+  "back",
+  "Obliquus inferior capitis muscle",
+  "Links the first two neck vertebrae and helps turn the head toward the same side.",
+  "Look for the diagonal path between the atlas and axis below the skull."
+);
+note(
+  "back",
+  "Obliquus superior capitis muscle",
+  "Helps tip the head backward and toward the same side.",
+  "Follow it from the first neck vertebra to the back of the skull."
+);
+note(
+  "back",
+  "Hyoid bone",
+  "This horseshoe-shaped bone supports the tongue and anchors muscles used in swallowing.",
+  "Locate it between the lower jaw and the voice box."
+);
+note(
+  "back",
+  ["Anterior belly of digastric muscle", "Posterior belly of digastric muscle"],
+  "Helps lift the hyoid bone when swallowing.",
+  "Trace the two muscle bellies to the tendon beneath the jaw."
+);
+note(
+  "back",
+  "Intermediate tendon of digastric muscle",
+  "Joins the two bellies of the digastric muscle near the hyoid bone.",
+  "Look for the change from muscle to tendon under the jaw."
+);
+note(
+  "back",
+  "Geniohyoid muscle",
+  "Draws the hyoid bone upward and forward toward the chin.",
+  "Look under the tongue near the midline of the jaw."
+);
+note(
+  "back",
+  "Mylohyoid muscle",
+  "Forms much of the floor of the mouth and raises it during swallowing.",
+  "Find the broad sheet just inside the lower jaw."
+);
+note(
+  "back",
+  "Stylohyoid muscle",
+  "Pulls the hyoid bone upward and backward during swallowing.",
+  "Follow its path from the base of the skull toward the throat."
+);
+note(
+  "back",
+  "Omohyoid muscle",
+  "Runs from the shoulder blade toward the hyoid bone and helps lower it.",
+  "Trace its two bellies across the side of the neck."
+);
+note(
+  "back",
+  "Sternohyoid muscle",
+  "Draws the hyoid bone down toward the breastbone.",
+  "Find the narrow strap running up the front of the neck."
+);
+note(
+  "back",
+  "Sternothyroid muscle",
+  "Pulls the thyroid cartilage of the voice box downward.",
+  "Compare its upper attachment with the longer sternohyoid muscle."
+);
+note(
+  "back",
+  "Thyrohyoid muscle",
+  "Can lower the hyoid bone or raise the voice box.",
+  "Look for the short connection above the thyroid cartilage."
+);
+note(
+  "airway",
+  ["Oblique part of cricothyroid muscle", "Straight part of cricothyroid muscle"],
+  "Helps stretch the vocal folds to raise voice pitch.",
+  "Look between the cricoid and thyroid cartilages. The example has no voice or breath data."
+);
+note(
+  "airway",
+  "Thyroid cartilage",
+  "Shields the front and sides of the voice box.",
+  "Look for the broad cartilage below the hyoid bone."
+);
+note(
+  "airway",
+  "Cricoid cartilage",
+  "Forms a complete ring at the base of the voice box.",
+  "Find the ring below the thyroid cartilage at the top of the windpipe."
+);
+note(
+  "airway",
+  "Arytenoid cartilage",
+  "One of two movable cartilages that position the vocal folds.",
+  "Locate the pair at the back of the voice box above the cricoid cartilage."
+);
+note(
+  "airway",
+  "Corniculate cartilage",
+  "A small cartilage on top of an arytenoid cartilage in the voice box.",
+  "Look for the paired tips at the back of the throat."
+);
+
+// Facial skeleton and teeth
+note(
+  "skull",
+  "Maxilla",
+  "Forms the upper jaw, part of the hard palate and part of the eye socket.",
+  "Look above the upper teeth and below the eye."
+);
+note(
+  "skull",
+  "Zygomatic bone",
+  "The cheekbone forms part of the outer rim of the eye socket.",
+  "Trace the arch from the cheek toward the ear."
+);
+note(
+  "skull",
+  "Lacrimal bone",
+  "A small bone on the inner wall of the eye socket near the tear drainage passage.",
+  "Find the narrow bone beside the bridge of the nose."
+);
+note(
+  "skull",
+  ["Anterior cells of ethmoid bone", "Middle cells of ethmoid bone", "Posterior cells of ethmoid bone"],
+  "Air spaces inside the ethmoid bone lie between the nose and eye socket.",
+  "Look for the small spaces along the inner wall of the eye socket."
+);
+note(
+  "skull",
+  "Palatine bone",
+  "Forms the back of the bony roof of the mouth.",
+  "Look behind the upper jaw where the mouth meets the nasal cavity."
+);
+note(
+  "skull",
+  "Nasal bone",
+  "One of a pair of bones that form the bridge of the nose.",
+  "Compare the bony bridge with the cartilage closer to the tip."
+);
+note(
+  "skull",
+  "Vomer",
+  "Forms the lower back part of the wall dividing the nasal cavity.",
+  "Find this thin bone along the midline above the roof of the mouth."
+);
+note(
+  "skull",
+  "Inferior nasal concha bone",
+  "A curved bone inside the nose increases the surface area exposed to incoming air.",
+  "Locate the lowest bony shelf on the side wall of the nasal cavity."
+);
+note(
+  "airway",
+  "Nasal septal cartilage",
+  "Forms the flexible front portion of the wall between the nasal passages.",
+  "Look in the midline, just in front of the bony septum."
+);
+note(
+  "airway",
+  "Lateral process of nasal septal cartilage",
+  "Supports the side of the nose below the bony bridge.",
+  "Compare the cartilage supporting the nose with the nasal bones above it."
+);
+note(
+  "airway",
+  "Major alar cartilage",
+  "Supports the nasal tip and the rim of the nostril.",
+  "Locate the curved cartilage around the nostril."
+);
+
+for (const jaw of ["Upper", "Lower"]) {
+  const context =
+    jaw === "Upper"
+      ? "Follow the upper teeth along the maxilla. The model keeps the bite fixed."
+      : "Follow the lower teeth along the mandible. Jaw tension cannot be seen in the replay.";
+  note(
+    "teeth",
+    [jaw + " medial incisor", jaw + " lateral incisor"],
+    "A sharp front tooth used for cutting food.",
+    context
+  );
+  note("teeth", jaw + " canine", "A pointed tooth beside the incisors helps tear food.", context);
+  note(
+    "teeth",
+    [jaw + " first premolar", jaw + " second premolar"],
+    "A tooth between the canine and molars helps crush food.",
+    context
+  );
+  note(
+    "teeth",
+    [jaw + " first molar tooth", jaw + " second molar tooth"],
+    "A broad back tooth with a surface suited to grinding food.",
+    context
+  );
+}
+
+// Eye, jaw and facial landmarks. The replay has no expression or gaze data.
+const gaze = "Compare the muscle paths around the eye. The replay moves the head without tracking gaze.";
+note("back", "Superior rectus muscle", "Helps aim the eye upward.", gaze);
+note("back", "Inferior rectus muscle", "Helps aim the eye downward.", gaze);
+note("back", "Medial rectus muscle", "Turns the eye toward the nose.", gaze);
+note("back", "Lateral rectus muscle", "Turns the eye away from the nose.", gaze);
+note(
+  "back",
+  "Superior oblique muscle",
+  "Rotates the eye and helps lower the gaze when looking inward.",
+  gaze
+);
+note(
+  "back",
+  "Inferior oblique muscle",
+  "Rotates the eye and helps raise the gaze when looking inward.",
+  gaze
+);
+note("back", "Common tendinous ring", "Anchors the four rectus muscles at the back of the eye socket.", gaze);
+note(
+  "vision",
+  "Trochlea of superior oblique muscle",
+  "A small pulley redirects the superior oblique tendon inside the eye socket.",
+  "Look near the upper inner corner of the eye socket."
+);
+note(
+  "vision",
+  ["Superior tarsus", "Inferior tarsus"],
+  "A firm plate of connective tissue helps the eyelid keep its shape.",
+  "Find the plates along the upper and lower lids."
+);
+note(
+  "back",
+  "Orbital part of orbicularis oculi",
+  "Helps squeeze the eyelids shut.",
+  "Trace the outer ring of muscle around the eye socket."
+);
+note(
+  "back",
+  "Palpebral part of orbicularis oculi",
+  "Closes the eyelids gently during blinking.",
+  "Compare the fibres in the lids with the larger ring around the eye."
+);
+note(
+  "back",
+  ["Superficial part of masseter", "Deep part of masseter"],
+  "Raises the lower jaw to close the mouth.",
+  "Locate the muscle between the cheek arch and jaw. The replay cannot show clenching."
+);
+note(
+  "back",
+  "Temporalis muscle",
+  "Helps close the jaw and draw it backward.",
+  "Follow the fan of fibres at the temple down to the lower jaw."
+);
+
+const scalp = "Look at the sheet over the skull that connects the forehead and the back of the scalp.";
+note("back", "Frontalis muscle", "Raises the eyebrows and wrinkles the forehead.", scalp);
+note("back", "Occipitalis muscle", "Draws the scalp backward.", scalp);
+note(
+  "back",
+  "Epicranial aponeurosis",
+  "A broad tendon joins the front and back parts of the scalp muscle.",
+  scalp
+);
+note(
+  "back",
+  "Temporoparietalis muscle",
+  "A thin layer of muscle lies above the ear on the side of the scalp.",
+  scalp
+);
+
+const expression = "Trace the fibres toward the skin. The replay holds the facial expression fixed.";
+note("back", "Corrugator supercilii", "Draws the eyebrows inward and down.", expression);
+note("back", "Procerus muscle", "Wrinkles the skin over the bridge of the nose.", expression);
+note("back", "Depressor septi nasi", "Helps pull the front of the nasal septum down.", expression);
+note("back", "Nasalis muscle", "Changes the width of the nostril.", expression);
+note("back", "Orbicularis oris muscle", "Closes and purses the lips.", expression);
+note("back", "Depressor anguli oris", "Draws the corner of the mouth downward.", expression);
+note("back", "Depressor labii inferioris", "Lowers the bottom lip.", expression);
+note("back", "Mentalis muscle", "Pushes the lower lip forward and wrinkles the chin.", expression);
+note("back", "Levator anguli oris", "Lifts the corner of the mouth.", expression);
+note("back", "Levator labii superioris", "Raises the upper lip.", expression);
+note("back", "Levator nasolabialis", "Helps lift the upper lip alongside the nose.", expression);
+note("back", "Zygomaticus major muscle", "Pulls the corner of the mouth up and outward.", expression);
+note("back", "Zygomaticus minor muscle", "Draws the upper lip toward the cheekbone.", expression);
+note("back", "Risorius muscle", "Pulls the corner of the mouth sideways.", expression);
+note("back", "Platysma", "Tenses the skin over the front and sides of the neck.", expression);
+// The atlas label is spelled with one c.
+note(
+  "back",
+  "Bucinator",
+  "The buccinator compresses the cheek and helps keep food between the teeth.",
+  expression
 );

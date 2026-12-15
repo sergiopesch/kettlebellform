@@ -1,7 +1,7 @@
 import { Matrix4, Quaternion, Vector3, MathUtils } from "three";
 import { aim, solveRig, type BindPose, type Rig } from "./athleteRig";
-import { examples } from "./swingExample";
-import type { MovementId } from "./movements";
+import { swingSample } from "./swingExample";
+import type { Movement, MovementId } from "./movements";
 
 const X = new Vector3(1, 0, 0);
 const Z = new Vector3(0, 0, 1);
@@ -168,7 +168,7 @@ export function movementRig(b: BindPose, id: MovementId, t: number): Rig {
   const depth = rise(0.1, 0.46) - rise(0.56, 0.98);
   switch (id) {
     case "swing":
-      return solveRig(b, examples[0].samples[Math.round(100 * t)].pose);
+      return solveRig(b, swingSample(t).pose);
     case "squat": {
       const lean = depth * 24;
       return goblet(b, stance(b, depth * 32, depth * 72, lean, 0.22), lean);
@@ -221,4 +221,29 @@ export function movementRig(b: BindPose, id: MovementId, t: number): Rig {
       return r;
     }
   }
+}
+
+export function jointSample(movement: Movement, rig: Rig, progress: number) {
+  const id = movement.id;
+  const arm = ["row", "press", "push", "curl"].includes(id);
+  const squat = id === "squat" || id === "split";
+  const side = id === "march" && progress < 0.5 ? "L" : "R";
+  const joints: (keyof BindPose)[] = arm
+    ? ["shoulderR", "elbowR", "wristR"]
+    : squat
+      ? ["hipR", "kneeR", "ankleR"]
+      : [`shoulder${side}`, `hip${side}`, `knee${side}`];
+  const [a, b, c] = joints.map((name) => rig[name].position);
+  // Lateral stance width and shoulder breadth can add 20–30° even
+  // standing tall. For legs, measure the sagittal projection of the
+  // trunk/thigh/shin. The arm can press outside that plane, so use 3D.
+  const proximal = a.clone().sub(b),
+    distal = b.clone().sub(c);
+  if (!arm) proximal.x = distal.x = 0;
+  const angle = proximal.angleTo(distal);
+  return {
+    points: [a, b, c],
+    angle: Math.round(MathUtils.radToDeg(angle)),
+    joint: arm ? "Elbow" : squat ? "Knee" : "Hip"
+  };
 }

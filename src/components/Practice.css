@@ -1,99 +1,239 @@
 .practice {
   background: #141719;
-  color: #f5f7f5;
-  border: 1px solid #343a39;
-  width: min(94vw, 600px);
+  color: #f4f6f5;
+  border: 1px solid #3b4141;
+  box-shadow: 0 30px 90px #0009;
+  width: min(94vw, 560px);
+  max-width: none;
   max-height: 94dvh;
+  padding: clamp(16px, 3vw, 24px);
   margin: auto;
-  padding: clamp(16px, 3vw, 26px);
-  border-radius: 16px;
+  border-radius: 18px;
+  scrollbar-width: thin;
+  overscroll-behavior: contain;
 }
 .practice::backdrop {
-  background: #040606d9;
+  background: #030505d9;
 }
-.practice :is(header, footer, footer a, .practice-results button) {
+.practice
+  :is(
+    header,
+    footer,
+    footer a,
+    .camera-info,
+    .camera-row,
+    .review-tools,
+    .effort-header,
+    .practice-results button
+  ) {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
 }
 .practice h2 {
-  font: 700 34px "Barlow Condensed";
+  font:
+    700 clamp(28px, 4.5vw, 36px) / 1 "Barlow Condensed",
+    sans-serif;
+  margin-top: 5px;
   text-transform: uppercase;
+}
+.practice h3 {
+  font-size: 16px;
+  font-weight: 620;
+  line-height: 1.35;
+  margin: 0;
 }
 .practice :is(small, strong) {
-  font-weight: 650;
-  font-size: 11px;
-  text-transform: uppercase;
-  letter-spacing: 0.09em;
   color: var(--accent);
+  font-size: 11px;
+  font-weight: 650;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+}
+.practice header {
+  margin-bottom: 20px;
 }
 .practice p,
-.practice footer {
-  margin-top: 16px;
-  line-height: 1.5;
-  color: #bec4c6;
+.practice footer,
+.camera-info {
+  color: #c1c8c9;
   font-size: 13px;
+  line-height: 1.45;
 }
-.practice video {
-  display: block;
-  margin-top: 14px;
-  background: black;
-  width: 100%;
-  max-height: 44dvh;
-  object-fit: contain;
-  border-radius: 9px;
-}
-.practice footer svg {
-  width: 16px;
-}
-.practice-live {
-  position: relative;
-}
-.practice-live span,
-.practice-live strong {
-  position: absolute;
-  top: 10px;
-  padding: 6px 9px;
-  background: #000c;
-  border-radius: 6px;
-  font-size: 12px;
-  left: 10px;
-}
-.practice-live strong {
-  right: 10px;
-  left: auto;
-  color: #ff9080;
-}
-.practice-results button {
-  width: 100%;
-  text-align: left;
-  font-size: 14px;
-  padding: 12px 0;
-  border-bottom: 1px solid var(--edge);
-}
-.practice-results strong {
-  display: block;
-  margin-bottom: 3px;
-}
-.practice-results span {
-  flex: 1;
-}
-.practice-results time {
-  font-variant-numeric: tabular-nums;
-  color: var(--soft);
+.practice p {
+  margin-top: 7px;
 }
 .practice [role="alert"] {
-  color: #ff9e90;
+  color: #ffad92;
+  margin-top: 12px;
+}
+.practice header button,
+.practice .setup-back,
+.practice footer a {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 40px;
+}
+.practice header button {
+  background: #222627;
+  flex: none;
+  width: 40px;
+  border-radius: 50%;
+}
+.practice :is(header, footer) svg {
+  width: 18px;
+  height: 18px;
+}
+.practice footer {
+  margin-top: 18px;
+}
+.practice footer .record-action {
+  height: 44px;
+  font-size: 13px;
+  padding-inline: 18px;
+}
+.practice .setup-back,
+.practice footer a {
+  color: #e4e9e8;
+  font-weight: 560;
+}
+.practice .capture-note {
+  margin-top: 14px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: #aeb7b8;
+}
+.capture-note svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
+.capture-guide {
+  display: grid;
+  grid-template-columns: 37% 1fr;
+  align-items: center;
+  gap: clamp(14px, 2.5vw, 22px);
+  padding-right: 12px;
+  border: 1px solid var(--edge);
+  background: #101314;
+  border-radius: 12px;
+  overflow: hidden;
+}
+.capture-guide > div:last-child {
+  padding-block: 14px;
+}
+.capture-example {
+  display: grid;
+  place-items: center;
+  position: relative;
+  isolation: isolate;
+  height: 100%;
+  min-height: 180px;
+  background:
+    linear-gradient(#c5d4cd09 1px, transparent 1px) center / 28px 28px,
+    linear-gradient(90deg, #c5d4cd09 1px, transparent 1px) center / 28px 28px,
+    radial-gradient(ellipse at center, #37403f, #171b1c 85%);
+}
+.capture-example img {
+  position: absolute;
+  width: 110%;
+  height: 90%;
+  object-fit: contain;
+}
+.capture-example:before {
+  content: "";
+  position: absolute;
+  bottom: 8%;
+  width: 70%;
+  height: 6%;
+  background: radial-gradient(#000a, transparent 72%);
+}
+.capture-example:after,
+.practice-live:before {
+  content: "";
+  position: absolute;
+  inset: 8px;
+  border: 2px solid var(--accent);
+  border-radius: 7px;
+  pointer-events: none;
+  mask:
+    radial-gradient(circle at top left, #000 13px, transparent 14px),
+    radial-gradient(circle at top right, #000 13px, transparent 14px),
+    radial-gradient(circle at bottom left, #000 13px, transparent 14px),
+    radial-gradient(circle at bottom right, #000 13px, transparent 14px);
+}
+.practice-live:before {
+  opacity: 0.65;
+  border-color: #fff;
+}
+.practice .camera-row .camera-options > svg {
+  margin-left: 7px;
+  color: #c0caca;
+}
+.camera-row {
+  margin-top: 14px;
+}
+.camera-options,
+.rep-list {
+  display: flex;
+  gap: 5px;
+  align-items: center;
+}
+.camera-options {
+  background: #0d0f10;
+  border: 1px solid var(--edge);
+  border-radius: 10px;
+  width: fit-content;
+  padding: 3px;
+}
+.capture-guide .camera-options {
+  margin-top: 12px;
+}
+.practice :is(.rep-list, .review-tools, .camera-options, .effort-header) button,
+.practice .camera-delay {
+  background: #232829;
+  display: flex;
+  border-radius: 7px;
+  min-height: 38px;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 6px 13px;
+  flex: none;
+  font-size: 13px;
+  font-weight: 540;
+}
+.practice .camera-options button {
+  min-width: 66px;
+  background: transparent;
+  text-transform: capitalize;
+  color: #b8c0bf;
+}
+.practice .camera-delay {
+  min-height: 44px;
+}
+.practice :is(.rep-list, .review-tools, .camera-options, .effort-header) button[aria-pressed="true"],
+.practice .camera-delay[aria-pressed="true"] {
+  background: #c1fa551c;
+  color: var(--accent);
 }
 .practice .review-image {
   position: relative;
-  margin: 14px auto 0;
+  margin: auto;
+  overflow: hidden;
   max-width: 100%;
+  border-radius: 10px;
 }
-.practice .review-image video {
-  margin: 0;
-  max-height: none;
+.practice video {
+  display: block;
+  background: black;
+  width: 100%;
+  object-fit: contain;
 }
 .review-trace {
   position: absolute;
@@ -101,10 +241,32 @@
   width: 100%;
   height: 100%;
   pointer-events: none;
-  stroke: #c1fa55;
+  stroke: var(--accent);
   stroke-width: 2;
   fill: #141719;
   filter: drop-shadow(0 1px 2px #111b);
+}
+.practice-live strong {
+  position: absolute;
+  top: 15px;
+  right: 15px;
+  padding: 6px 9px;
+  background: #000c;
+  border-radius: 6px;
+  font:
+    650 12px Inter,
+    sans-serif;
+  color: #ff9590;
+  font-variant-numeric: tabular-nums;
+}
+.practice .capture-meter {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  width: 100%;
+  height: 3px;
+  background: #ff928d;
+  transform-origin: left;
 }
 .practice .countdown {
   position: absolute;
@@ -117,56 +279,100 @@
   color: white;
   text-shadow: 0 2px 16px black;
 }
-.camera-options,
-.camera-options > div,
-.review-tools,
-.rep-list {
+.camera-info {
+  margin-top: 12px;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+}
+.camera-info [role="status"] {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 7px;
+  color: #ffba74;
+  font-weight: 560;
 }
-.camera-options,
-.review-tools,
-.rep-list {
-  margin-top: 12px;
+.camera-info [role="status"]:before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  background: currentColor;
+  border-radius: 50%;
+}
+.camera-info [data-tracked="true"] {
+  color: var(--accent);
+}
+.practice[data-review="true"] {
+  width: min(94vw, 910px);
+}
+.replay-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(265px, 1fr);
+  gap: 24px;
+}
+.replay-screen,
+.review-analysis {
+  min-width: 0;
+}
+.review-tools {
+  margin-top: 10px;
+}
+.practice .review-tools button {
+  min-width: 40px;
+  padding: 5px 10px;
+}
+.practice .review-tools {
+  gap: 6px;
 }
 .review-tools span {
   margin-right: auto;
-  text-transform: capitalize;
-  color: var(--soft);
+  color: #c9d0d1;
+  font-size: 13px;
+  font-weight: 510;
+}
+.review-tools span:first-letter {
+  text-transform: uppercase;
+}
+.review-tools b {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: white;
+}
+.replay-timeline {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  margin-top: 9px;
+}
+.practice .replay-timeline .replay-toggle {
+  display: grid;
+  place-items: center;
+  height: 42px;
+  width: 42px;
+  flex: none;
+  background: var(--accent);
+  color: #101400;
+  border-radius: 50%;
+}
+.practice .replay-timeline .replay-toggle:hover:not(:disabled) {
+  background: #d3ff87;
+  color: #101400;
+}
+.review-tools time {
+  color: #c0c4c4;
   font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
-.camera-options {
-  justify-content: space-between;
-}
-.rep-list {
-  overflow: auto;
-  scrollbar-width: thin;
-}
-.practice :is(.rep-list, .review-tools, .camera-options) button {
-  background: #232829;
-  display: flex;
-  border-radius: 6px;
-  min-height: 32px;
-  align-items: center;
-  gap: 6px;
-  padding: 5px 12px;
-  flex: none;
-  font-size: 13px;
-  text-transform: capitalize;
-}
-.practice :is(.rep-list, .review-tools, .camera-options) button[aria-pressed="true"] {
-  background: #c1fa5520;
-  color: var(--accent);
-}
 .review-signal {
+  flex: 1;
   position: relative;
-  height: 44px;
-  margin-top: 7px;
+  height: 54px;
   background: #090b0b;
   border-radius: 6px;
   overflow: hidden;
+}
+.review-signal:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 .review-signal svg,
 .review-signal input {
@@ -176,6 +382,18 @@
   height: 100%;
   margin: 0;
 }
+.review-signal svg {
+  height: 83%;
+  top: 5%;
+}
+.review-signal i {
+  position: absolute;
+  bottom: 4px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  transform: translateX(-50%);
+}
 .review-signal input {
   appearance: none;
   background: transparent;
@@ -183,36 +401,225 @@
 }
 .review-signal input::-webkit-slider-thumb {
   appearance: none;
-  background: #fff;
+  background: white;
   width: 3px;
-  height: 44px;
+  height: 54px;
 }
 .review-signal input::-moz-range-thumb {
-  background: #fff;
+  background: white;
   width: 3px;
-  height: 44px;
+  height: 54px;
   border: none;
 }
-.practice-results button:has(.lucide-target) :is(svg, strong) {
-  color: #ffba74;
+.rep-list {
+  margin-top: 10px;
+  overflow: auto;
+  scrollbar-width: thin;
+  padding: 4px;
+  margin-inline: -4px;
 }
-.practice-results button:has(.lucide-check) svg {
+.practice .rep-list button {
+  min-height: 36px;
+}
+.practice-results {
+  margin-top: 10px;
+}
+.practice-results button {
+  width: 100%;
+  text-align: left;
+  font-size: 14px;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--edge);
+  line-height: 1.4;
+  --cue: var(--accent);
+}
+.practice-results button.next {
+  --cue: #ffba74;
+}
+.practice-results button strong {
+  display: block;
+  margin-bottom: 3px;
+  color: var(--cue);
+}
+.practice-results button svg {
+  width: 20px;
+  height: 20px;
+  color: var(--cue);
+}
+.practice-results button span {
+  flex: 1;
+}
+.practice-results time {
+  color: #bcc5c4;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.no-effort {
+  padding: 20px;
+  background: #0e1112;
+  border-radius: 10px;
+}
+.no-effort svg {
   color: var(--accent);
+  margin-bottom: 10px;
 }
-@media (max-width: 460px) {
-  .practice :is(footer, p) {
+@media (max-width: 740px) {
+  .practice[data-review="true"] {
+    width: min(94vw, 520px);
+  }
+  .replay-grid {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .review-signal {
+    height: 44px;
+  }
+  .practice-results button {
+    padding: 10px 0;
+  }
+  .practice-results,
+  .rep-list {
+    margin-top: 4px;
+  }
+}
+@media (max-width: 500px) {
+  .practice header {
+    margin-bottom: 14px;
+  }
+  .practice :is(footer, p, .camera-info) {
     font-size: 12px;
   }
-  .practice footer {
-    flex-wrap: wrap;
-  }
-  .practice h2 {
-    font-size: 28px;
+  .practice h3 {
+    font-size: 15px;
   }
   .practice-results button {
     font-size: 13px;
   }
-  .practice :is(.rep-list, .review-tools, .camera-options) button {
-    padding: 4px 9px;
+  .practice :is(.rep-list, .camera-options) button {
+    min-width: 54px;
+    padding: 5px 9px;
+  }
+  .capture-example img {
+    width: 130%;
+  }
+  .capture-guide {
+    grid-template-columns: 38% 1fr;
+  }
+  .practice footer .record-action {
+    padding-inline: 12px;
+  }
+  .practice .camera-delay {
+    padding-inline: 10px;
+  }
+  .practice .capture-note {
+    align-items: flex-start;
+  }
+}
+@media (max-width: 365px) {
+  .practice .camera-options button {
+    font-size: 12px;
+    min-width: 48px;
+  }
+  .practice :is(.camera-delay, footer .record-action) {
+    font-size: 12px;
+  }
+  .practice .capture-note {
+    font-size: 11px;
+  }
+  .capture-example img {
+    width: 125%;
+  }
+  .capture-guide {
+    grid-template-columns: 36% 1fr;
+  }
+}
+
+/* Keep the rep switcher and both cues visible on short phone screens. */
+@media (max-width: 740px) and (max-height: 760px) {
+  .practice[data-review="true"] :is(header, .replay-grid) {
+    margin-bottom: 8px;
+    gap: 6px;
+  }
+  .review-analysis:has(.rep-list) .effort-header {
+    float: right;
+    margin: 3px 0 0 8px;
+  }
+  .review-analysis:has(.rep-list) .effort-header small {
+    display: none;
+  }
+  .practice[data-review="true"] :is(.practice-results, .rep-list) {
+    margin-top: 0;
+  }
+  .practice-results button {
+    padding: 6px 0;
+  }
+  .practice[data-review="true"] :is(.capture-note, footer) {
+    margin-top: 8px;
+  }
+}
+
+.pose-reference {
+  display: grid;
+  gap: 14px;
+}
+.pose-reference img {
+  width: 100%;
+  object-fit: contain;
+  height: min(30dvh, 270px);
+  background: radial-gradient(ellipse, #39454a, #1a2023);
+  border-radius: 10px;
+}
+.pose-reference p {
+  margin: 6px 0 0;
+  line-height: 1.45;
+}
+.pose-reference nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.practice .pose-reference button {
+  flex: 1 0 auto;
+  padding: 5px 7px;
+  min-height: 38px;
+  background: #232829;
+  border-radius: 7px;
+  font-size: 12px;
+  font-weight: 530;
+}
+.practice .pose-reference button[aria-pressed="true"] {
+  background: #c1fa551c;
+  color: var(--accent);
+}
+@media (max-width: 740px) {
+  .pose-reference {
+    grid-template-columns: 38% 1fr;
+    align-items: center;
+    gap: 10px;
+  }
+  .pose-reference img {
+    height: clamp(112px, 19dvh, 162px);
+  }
+  .pose-reference nav {
+    grid-column: 1 / -1;
+  }
+}
+@media (max-width: 430px) {
+  .practice .review-tools button {
+    padding-inline: 6px;
+    min-width: 34px;
+    font-size: 12px;
+  }
+  .review-tools .compare-example svg {
+    display: none;
+  }
+  .review-tools span {
+    font-size: 12px;
+  }
+}
+@media (max-width: 362px) {
+  .review-tools time {
+    display: none;
   }
 }

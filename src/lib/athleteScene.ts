@@ -1,10 +1,12 @@
+import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import * as T from "three";
 import { createAtlas, loadAtlas, type AtlasSelection } from "./atlas";
+import { loadMotion, motionView } from "./motionLod";
 import { renderPosePng } from "./poseExport";
 import athleteUrl from "../assets/athlete.glb?url";
 import type { AnatomyLayerState } from "../types";
 import type { MotionSample, Rep } from "./repReview";
-import { movementRig } from "./movementRig";
+import { movementRig, jointSample } from "./movementRig";
 import { stepAt, type Movement } from "./movements";
 import { facing, solveRig, type BindPose, type Rig } from "./athleteRig";
 
@@ -30,7 +32,6 @@ export type SceneFrame = {
 );
 
 export async function loadAthlete(withAtlas = false) {
-  const { GLTFLoader } = await import("three/examples/jsm/loaders/GLTFLoader.js");
   const [gltf, atlas] = await Promise.all([
     new GLTFLoader().loadAsync(athleteUrl),
     withAtlas ? loadAtlas() : null
@@ -163,6 +164,10 @@ export function kettlebell() {
   return bell;
 }
 
+function atlasFocus(layers: AnatomyLayerState, region?: SceneFrame["region"]) {
+  return !layers.muscles ? 0 : region === "Core" ? 3 : region === "Shoulders" ? 5 : 1;
+}
+
 function athlete(model: Model, ghost = false) {
   const { source, bind, joints, basis } = model;
   const group = new T.Group();
@@ -253,21 +258,17 @@ function athlete(model: Model, ghost = false) {
     skin.visible = !anatomical && (ghost || layers.body || layers.muscles);
     if (anatomy) {
       anatomy.group.visible = !!anatomical;
-      if (anatomical)
-        anatomy.update(
-          rig,
-          mode === "muscles",
-          !layers.muscles ? 0 : region === "Core" ? 3 : region === "Shoulders" ? 5 : 1
-        );
+      if (anatomical) anatomy.update(rig, mode === "muscles", atlasFocus(layers, region));
     }
     regions.value = !layers.muscles ? 0 : region === "Core" ? 2 : region === "Shoulders" ? 3 : 1;
-    bones.forEach((bone, index) => {
-      const name = joints[index];
-      bone.position.copy(rig[name].position);
-      bone.quaternion.copy(rig[name].rotation);
-      const neutral = basis.get(name);
-      if (neutral) bone.quaternion.multiply(neutral);
-    });
+    if (skin.visible)
+      bones.forEach((bone, index) => {
+        const name = joints[index];
+        bone.position.copy(rig[name].position);
+        bone.quaternion.copy(rig[name].rotation);
+        const neutral = basis.get(name);
+        if (neutral) bone.quaternion.multiply(neutral);
+      });
     if (bell) {
       bell.visible = example;
       bell.position.copy(rig.handle.position);
@@ -275,6 +276,8 @@ function athlete(model: Model, ghost = false) {
     }
     const show = layers.skeleton || (!skin.visible && !anatomical);
     line.visible = show;
+    for (const { dot } of markers) dot.visible = show;
+    if (!show) return;
     const points = line.geometry.getAttribute("position");
     segments.forEach((name, i) => {
       const { x, y, z } = rig[name].position;
@@ -282,7 +285,6 @@ function athlete(model: Model, ghost = false) {
     });
     points.needsUpdate = true;
     for (const { dot, name } of markers) {
-      dot.visible = show;
       dot.position.copy(rig[name].position);
     }
   }
@@ -344,6 +346,18 @@ function studio(scene: T.Scene) {
   return key;
 }
 
+function sampleLesson(bind: BindPose, movement: Movement) {
+  const angles: number[] = [];
+  const path: T.Vector3[] = [];
+  for (let i = 0; i <= 100; i++) {
+    const progress = i / 100;
+    const rig = movementRig(bind, movement.id, progress);
+    angles.push(jointSample(movement, rig, progress).angle);
+    path.push(movement.id === "march" ? rig.kneeR.position : rig.handle.position);
+  }
+  return { angles, path };
+}
+
 export function createStage(canvas: HTMLCanvasElement, model: Model, live: boolean) {
   const renderer = new T.WebGLRenderer({ canvas, antialias: true, alpha: true });
   // On software WebGL, a second pass over the full atlas for each shadow
@@ -378,6 +392,23 @@ export function createStage(canvas: HTMLCanvasElement, model: Model, live: boole
   let current: SceneFrame | null = null;
   let mode: SceneFrame["mode"];
   let rep: Rep | undefined;
+  const lessons = new Map<BindPose, Map<Movement, ReturnType<typeof sampleLesson>>>();
+  function lessonSeries(bind: BindPose, movement: Movement) {
+    let entries = lessons.get(bind);
+    if (!entries) {
+      entries = new Map();
+      lessons.set(bind, entries);
+    }
+    let entry = entries.get(movement);
+    if (!entry) {
+      entry = sampleLesson(bind, movement);
+      entries.set(movement, entry);
+    }
+    return entry;
+  }
+  function currentBind() {
+    return mode && mode !== "athlete" && model.atlas ? model.atlas.bind : model.bind;
+  }
   let movementPath: Movement | undefined;
   let demoRig: Rig | undefined;
   let pathMode: SceneFrame["mode"];
@@ -387,6 +418,21 @@ export function createStage(canvas: HTMLCanvasElement, model: Model, live: boole
   // Merge initial sizing, pose and pointer changes into one render.
   let request = 0;
   let playing = false;
+  let disposed = false;
+  let interactionTimer = 0;
+  let lastGesture = -Infinity;
+  const motionController = new AbortController();
+  let motion: ReturnType<typeof motionView> | undefined;
+  if (model.atlas && software) {
+    const atlas = model.atlas;
+    loadMotion(atlas, motionController.signal)
+      .then((indices) => {
+        if (!disposed) motion = motionView(atlas, indices, [body.group, ghost.group]);
+      })
+      .catch(() => {
+        // Playback can use the full model without the optional index stream.
+      });
+  }
   let target = new T.Vector3(0, 0.875, 0.16);
   let range = 1;
   // Magnification follows the selected vertex, including through playback.
@@ -411,13 +457,33 @@ export function createStage(canvas: HTMLCanvasElement, model: Model, live: boole
     const at = target.clone().addScaledVector(right, (current.cut - 0.5) * (camera.right - camera.left));
     section.setFromNormalAndCoplanarPoint(right, at);
   }
+  function gesture() {
+    if (live || playing) return;
+    const now = performance.now();
+    if (canvas.matches(":active") || now - lastGesture < 150) {
+      clearTimeout(interactionTimer);
+      interactionTimer = window.setTimeout(() => {
+        interactionTimer = 0;
+        render();
+      }, 180);
+    }
+    lastGesture = now;
+  }
+  const paint = () => renderer.render(scene, camera);
   const render = () => {
-    if (request) return;
+    if (request || disposed) return;
     request = requestAnimationFrame(() => {
       request = 0;
       retarget();
       alignSection();
-      renderer.render(scene, camera);
+      const moving = playing || !!interactionTimer;
+      const reduced = moving && current && !current.selection && range <= 1.5 ? motion : undefined;
+      renderer.shadowMap.enabled = shadows && !moving;
+      resize(canvas.clientWidth, canvas.clientHeight, moving);
+      if (reduced && current) reduced.draw(paint, atlasFocus(current.layers, current.region));
+      else paint();
+      const quality = reduced ? "motion" : "full";
+      if (canvas.dataset.quality !== quality) canvas.dataset.quality = quality;
     });
   };
   const wrist = (rig: Rig) => rig.wristR.position.clone().lerp(rig.wristL.position, 0.5);
@@ -425,6 +491,7 @@ export function createStage(canvas: HTMLCanvasElement, model: Model, live: boole
   function update(frame: SceneFrame | null) {
     // Preserve the renderer and viewpoint across reacquisition. Clear the
     // previous subject and the trail immediately on loss of evidence.
+    const previous = current;
     current = frame;
     body.group.visible = !!frame;
     if (!frame) {
@@ -432,6 +499,8 @@ export function createStage(canvas: HTMLCanvasElement, model: Model, live: boole
       attempt = undefined;
       latest = undefined;
       rep = undefined;
+      movementPath = undefined;
+      demoRig = undefined;
       ghost.group.visible = trace.visible = false;
       trace.geometry.dispose();
       trace.geometry = new T.BufferGeometry();
@@ -440,8 +509,17 @@ export function createStage(canvas: HTMLCanvasElement, model: Model, live: boole
     }
     if (playing !== !!frame.playing) {
       playing = !!frame.playing;
-      renderer.shadowMap.enabled = shadows && !playing;
-      resize(canvas.clientWidth, canvas.clientHeight);
+      clearTimeout(interactionTimer);
+      interactionTimer = 0;
+      lastGesture = -Infinity;
+    } else if (
+      frame.movement &&
+      previous?.movement === frame.movement &&
+      (previous.progress !== frame.progress ||
+        previous.cut !== frame.cut ||
+        previous.separation !== frame.separation)
+    ) {
+      gesture();
     }
     key.shadow.needsUpdate = true;
     const forward = frame.movement ? 1 : facing(frame.rep?.samples[0].pose ?? frame.pose);
@@ -450,7 +528,7 @@ export function createStage(canvas: HTMLCanvasElement, model: Model, live: boole
       rep = undefined;
       body.anatomy?.clear();
     }
-    const bind = mode && mode !== "athlete" && model.atlas ? model.atlas.bind : model.bind;
+    const bind = currentBind();
     const rig = frame.movement
       ? movementRig(bind, frame.movement.id, frame.progress)
       : solveRig(bind, frame.pose, forward);
@@ -460,7 +538,7 @@ export function createStage(canvas: HTMLCanvasElement, model: Model, live: boole
     body.anatomy?.reveal(renderer.localClippingEnabled ? section : null);
     body.update(rig, frame.layers, !!frame.example, frame.region, mode);
     body.anatomy?.select(frame.selection);
-    if (body.bell && frame.selection?.isolated && frame.selection.kind === "bones") body.bell.visible = false;
+    if (body.bell && frame.selection?.isolated) body.bell.visible = false;
     ghost.group.visible = !!frame.compare;
     if (frame.compare) ghost.update(solveRig(bind, frame.compare.pose), frame.layers, false, undefined, mode);
     ghost.anatomy?.select(frame.selection);
@@ -470,11 +548,7 @@ export function createStage(canvas: HTMLCanvasElement, model: Model, live: boole
       if (frame.layers.trail && (movementPath !== frame.movement || pathMode !== mode)) {
         movementPath = frame.movement;
         pathMode = mode;
-        const id = frame.movement.id;
-        points = Array.from({ length: 101 }, (_, i) => {
-          const pose = movementRig(bind, id, i / 100);
-          return id === "march" ? pose.kneeR.position : pose.handle.position;
-        });
+        points = lessonSeries(bind, frame.movement).path;
       }
     } else if (frame.rep && frame.rep !== rep) {
       rep = frame.rep;
@@ -494,35 +568,45 @@ export function createStage(canvas: HTMLCanvasElement, model: Model, live: boole
     render();
   }
 
-  function resize(width: number, height: number) {
+  function resize(width: number, height: number, moving: boolean) {
     if (!width || !height) return;
     // Supersample still poses. The live path leaves headroom for inference.
     const density = live
       ? Math.min(1.25, window.devicePixelRatio)
-      : playing || software
-        ? 1
-        : Math.min(
-            3840 / width,
-            2160 / height,
-            document.fullscreenElement ? 4 : Math.max(2, window.devicePixelRatio)
-          );
+      : moving
+        ? Math.min(software ? 0.82 : 1.25, Math.sqrt((software ? 420000 : 1500000) / (width * height)))
+        : software
+          ? 1
+          : Math.min(
+              3840 / width,
+              2160 / height,
+              document.fullscreenElement ? 4 : Math.max(2, window.devicePixelRatio)
+            );
     const size = renderer.getSize(new T.Vector2());
     if (size.x !== width || size.y !== height || renderer.getPixelRatio() !== density)
       renderer.setDrawingBufferSize(width, height, density);
   }
 
+  let lastAzimuth: number | undefined, lastElevation: number | undefined;
   function view(azimuth: number, elevation: number, zoom: number) {
     const width = canvas.clientWidth,
       height = canvas.clientHeight;
     if (!width || !height) return;
     const aspect = width / height;
+    if (
+      lastAzimuth !== undefined &&
+      (lastAzimuth !== azimuth || lastElevation !== elevation || range !== zoom)
+    )
+      gesture();
+    lastAzimuth = azimuth;
+    lastElevation = elevation;
     range = zoom;
     const overhead = current?.movement && ["press", "push"].includes(current.movement.id);
     const span =
       (current?.movement
         ? Math.max(overhead ? 2.48 : 2.03, 1.58 / aspect)
         : Math.max(live ? 2.13 : 2.08, 2.02 / aspect)) / zoom;
-    resize(width, height);
+
     camera.top = span / 2;
     camera.bottom = -span / 2;
     camera.left = (-span * aspect) / 2;
@@ -533,6 +617,11 @@ export function createStage(canvas: HTMLCanvasElement, model: Model, live: boole
     render();
   }
   function dispose() {
+    if (disposed) return;
+    disposed = true;
+    motionController.abort();
+    motion?.dispose();
+    clearTimeout(interactionTimer);
     cancelAnimationFrame(request);
     scene.traverse((node) => {
       if (node instanceof T.SkinnedMesh) node.skeleton.dispose();
@@ -567,30 +656,19 @@ export function createStage(canvas: HTMLCanvasElement, model: Model, live: boole
     dispose,
     identify,
     clearSelection,
+    jointSeries() {
+      return current?.movement ? lessonSeries(currentBind(), current.movement).angles : undefined;
+    },
     jointGuide() {
       if (!demoRig || !current?.movement) return;
-      const id = current.movement.id;
-      const arm = ["row", "press", "push", "curl"].includes(id);
-      const squat = id === "squat" || id === "split";
-      const side = id === "march" && current.progress < 0.5 ? "L" : "R";
-      const joints: Joint[] = arm
-        ? ["shoulderR", "elbowR", "wristR"]
-        : squat
-          ? ["hipR", "kneeR", "ankleR"]
-          : [`shoulder${side}`, `hip${side}`, `knee${side}`];
-      const [a, b, c] = joints.map((name) => demoRig![name].position);
-      const angle = a.clone().sub(b).angleTo(b.clone().sub(c));
+      const sample = jointSample(current.movement, demoRig, current.progress);
       retarget();
       camera.updateMatrixWorld();
-      const points = [a, b, c].map((point) => {
+      const points = sample.points.map((point) => {
         const { x, y } = point.clone().project(camera);
         return [((1 + x) * canvas.clientWidth) / 2, ((1 - y) * canvas.clientHeight) / 2];
       });
-      return {
-        points,
-        angle: Math.round(T.MathUtils.radToDeg(angle)),
-        joint: arm ? "Elbow" : squat ? "Knee" : "Hip"
-      };
+      return { ...sample, points };
     },
     project(name: string) {
       retarget();

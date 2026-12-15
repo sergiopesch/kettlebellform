@@ -2,7 +2,16 @@
 // @vitest-environment node
 import { readFile } from "node:fs/promises";
 import { gunzipSync } from "node:zlib";
-import { Box3, MeshStandardMaterial, Plane, Raycaster, SkinnedMesh, Triangle, Vector3 } from "three";
+import {
+  Box3,
+  BufferGeometry,
+  MeshStandardMaterial,
+  Plane,
+  Raycaster,
+  SkinnedMesh,
+  Triangle,
+  Vector3
+} from "three";
 import { describe, expect, it } from "vitest";
 import { createAtlas, decodeAtlas } from "../atlas";
 import { solveRig } from "../athleteRig";
@@ -124,6 +133,18 @@ describe("packed musculoskeletal atlas", () => {
     }
   );
 
+  it.each(atlas.surfaces)("matches Three's area-weighted normals on $kind", ({ geometry }) => {
+    const reference = new BufferGeometry();
+    reference.setAttribute("position", geometry.getAttribute("position"));
+    reference.setIndex(geometry.index);
+    reference.computeVertexNormals();
+    const expected = reference.getAttribute("normal").array;
+    const actual = geometry.getAttribute("normal").array;
+    let max = 0;
+    for (let i = 0; i < actual.length; i++) max = Math.max(max, Math.abs(actual[i] - expected[i]));
+    expect(max).toBeLessThan(1e-6);
+  });
+
   it("maps the hinge, core and shoulder guides to both sides of the correct muscles", () => {
     const structure = muscles.getAttribute("structure");
     const tissue = muscles.getAttribute("tissue");
@@ -192,6 +213,9 @@ describe("packed musculoskeletal atlas", () => {
     const normal = triangle.getNormal(new Vector3());
     const origin = triangle.getMidpoint(new Vector3()).addScaledVector(normal, 0.01);
     const ray = new Raycaster(origin, normal.negate());
+    ray.far = 0.001;
+    expect(model.identify(ray)).toBe("");
+    ray.far = Infinity;
     expect(model.identify(ray)).toBe("Femur · Left");
     expect(bones.drawRange).toEqual({ start: 0, count: Infinity });
     const anchor = model.anchor()!;

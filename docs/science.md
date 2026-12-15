@@ -13,7 +13,7 @@ These are observation exercises. The [NSCA two-arm technique guide](https://www.
 
 ## What the anatomy links mean
 
-The [structure notes](../src/lib/anatomyNotes.ts) use the names in the [adapted Z-Anatomy atlas](atlas.md). Each note pairs an anatomical action or landmark with a prompt for inspecting the animation. Names without a matching note retain the atlas label. Regional colours identify groups of structures, and a tap highlights a selected surface. Neither colour intensity nor apparent fibre shortening encodes a measurement.
+The [structure notes](../src/lib/anatomyNotes.ts) use the names in the [adapted Z-Anatomy atlas](atlas.md). All 775 named meshes have an anatomical action or landmark note. Paired structures and related segments may share a note. Swing lab also shows an observation prompt for the animation. Regional colours identify groups of structures, and a tap highlights a selected surface. Neither colour intensity nor apparent fibre shortening encodes a measurement.
 
 The reference link on a note leads to the relevant section of OpenStax, *Anatomy and Physiology 2e*. The section supports general anatomy. The observation prompts are original to KB FORM. These are the corresponding teaching sections and publisher source modules.
 

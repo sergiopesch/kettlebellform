@@ -423,6 +423,37 @@ describe("usePoseCoach clip analysis protocol", () => {
     vi.unstubAllGlobals();
   });
 
+  it("keeps examples available if browser policy prevents local analysis", () => {
+    vi.stubGlobal("Worker", class {
+      constructor() {
+        throw new DOMException("Blocked by policy", "SecurityError");
+      }
+    });
+    const hook = renderHook(() => usePoseCoach(settings, layers));
+    expect(hook.result.current.modelStatus).toBe("error");
+    expect(hook.result.current.modelError).toContain("on-device analysis");
+    act(() => hook.result.current.startDemo());
+    expect(hook.result.current.mode).toBe("demo");
+  });
+
+  it("defers the model in example mode and starts one worker on demand", async () => {
+    const hook = renderHook(
+      (prepareModel) => usePoseCoach(settings, layers, { target: 0, onComplete: vi.fn(), prepareModel }),
+      { initialProps: false }
+    );
+    act(() => hook.result.current.startDemo());
+    expect(WorkerStub.instances).toHaveLength(0);
+    await expect(hook.result.current.analyzeClip(options(makeVideo()))).rejects.toThrow(/not ready/);
+    act(() => hook.result.current.endSession());
+    hook.rerender(true);
+    await makeModelReady(hook);
+    hook.rerender(true);
+    expect(WorkerStub.instances).toHaveLength(1);
+    expect(latestWorker().sent.filter(({ message }) => message.type === "initialize")).toHaveLength(1);
+    hook.unmount();
+    expect(latestWorker().terminate).toHaveBeenCalledOnce();
+  });
+
   it("rejects clip analysis while the model is not ready", async () => {
     const hook = renderHook(() => usePoseCoach(settings, layers));
 

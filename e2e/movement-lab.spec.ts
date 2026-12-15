@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 
 test("exercise selection, playback, separation and structure inspection", async ({ page, browserName }) => {
   test.skip(browserName !== "chromium", "WebGL2 fixture");
-  test.setTimeout(85000);
+  test.setTimeout(110000);
   await page.goto("/");
   await expect(page).toHaveTitle(/KB FORM/);
   await expect(page.getByLabel("Interactive 3D exercise")).toHaveAttribute("data-ready", "true", {
@@ -13,11 +13,21 @@ test("exercise selection, playback, separation and structure inspection", async 
   await expect(library.locator(".exercise-rail button")).toHaveCount(10);
   await library.getByText("Goblet squat").click();
   await expect(page).toHaveURL("/?exercise=squat");
+  await button("View sequence").click();
+  await expect(page.getByRole("dialog", { name: "Movement sequence" })).toBeVisible();
+  await expect(page.locator(".sequence-poses button")).toHaveCount(4);
+  await button("Study Pause").click();
+  await expect(page.getByLabel("Scrub movement")).toHaveValue("0.48");
   await button("Quadriceps").click();
   await expect(page.locator(".pick-card")).toContainText("Vastus lateralis");
+  await button("Left side").click();
+  await expect(page.locator(".pick-card")).toContainText("Left");
+  await button("In context").click();
+  await expect(button("Isolate")).toBeVisible();
   await button("Close structure").click();
   await button("Bones").click();
   await expect(button("Bones")).toHaveAttribute("aria-pressed", "true");
+  await expect(button("Femur")).toBeVisible();
   await button("Peel").click();
   const reveal = page.getByLabel("Reveal skeleton");
   await expect(reveal).toHaveValue("0.5");
@@ -40,6 +50,13 @@ test("exercise selection, playback, separation and structure inspection", async 
   await expect(button("Play movement")).toBeInViewport();
   await page.reload();
   await expect(page.getByRole("heading", { name: "Deadlift" })).toBeVisible();
+  await button("Choose exercise").click();
+  const menu = page.getByRole("dialog", { name: "Exercises" });
+  await expect(menu.getByRole("button", { name: /Suitcase march/ })).toBeVisible();
+  await menu.getByText("Suitcase march").click();
+  await expect(page.getByRole("heading", { name: "Suitcase march" })).toBeVisible();
+  await page.keyboard.press("2");
+  await expect(button("Lift left")).toHaveAttribute("aria-pressed", "true");
 });
 
 test("local recording releases camera, saves silent video and withholds unsupported feedback", async ({
@@ -64,6 +81,12 @@ test("local recording releases camera, saves silent video and withholds unsuppor
   expect(await camera.evaluate((c) => c.tracks[0].readyState)).toBe("ended");
   const video = page.getByLabel("Recorded exercise");
   await expect.poll(() => video.evaluate((v) => (v as HTMLVideoElement).videoWidth)).toBe(480);
+  await button("Compare with example").click();
+  const reference = page.getByRole("region", { name: "Example poses" });
+  await reference.getByRole("button", { name: "Stack" }).click();
+  await expect(reference.getByAltText("Strict press · Stack")).toBeVisible();
+  await button("Return to review").click();
+  await expect(page.getByText(/No clear movement/)).toBeVisible();
   const download = page.waitForEvent("download");
   await page.getByRole("link", { name: "Save clip" }).click();
   expect((await download).suggestedFilename()).toMatch(/^KB-FORM-press\.(webm|mp4)$/);

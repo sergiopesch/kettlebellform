@@ -1,5 +1,6 @@
 import { createRoot } from "react-dom/client";
 import { useState } from "react";
+import "../../src/base.css";
 import "../../src/styles.css";
 import { MovementLab } from "../../src/components/MovementLab";
 import SwingLab from "../../src/components/SwingLab";

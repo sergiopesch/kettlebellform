@@ -183,3 +183,33 @@ export type Movement = (typeof lessons)[number];
 export function stepAt(lesson: Lesson, time: number) {
   return lesson.steps.filter(([start]) => start <= time).at(-1) ?? lesson.steps[0];
 }
+
+// Examples placed on the moving anatomical surface. The label can name
+// a group, but the inspector always opens one exact atlas structure.
+const boneExamples: Record<MovementId, readonly [string, string]> = {
+  swing: ["Hip bone", "Femur"],
+  squat: ["Femur", "Tibia"],
+  deadlift: ["Femur", "Hip bone"],
+  row: ["Scapula", "Humerus"],
+  press: ["Humerus", "Ulna"],
+  split: ["Patella", "Femur"],
+  rdl: ["Hip bone", "Femur"],
+  curl: ["Humerus", "Radius"],
+  push: ["Humerus", "Clavicle"],
+  march: ["Hip bone", "Femur"]
+};
+
+export function teachingPins(m: Movement, phaseIndex: number, bones: boolean) {
+  if (bones)
+    return boneExamples[m.id].map((label, i) => ({
+      label,
+      name: label + (m.id === "march" && phaseIndex === 1 && i === 1 ? " · Left" : " · Right")
+    }));
+  const second = m.focus[phaseIndex === 0 || phaseIndex === 3 ? 1 : 2];
+  return [m.focus[0], second].map((key) => {
+    const [label, name] = muscles[key];
+    const left =
+      m.id === "march" && ((key === "hip" && phaseIndex === 1) || (key === "balance" && phaseIndex === 3));
+    return { label, name: name + (left ? " · Left" : " · Right") };
+  });
+}

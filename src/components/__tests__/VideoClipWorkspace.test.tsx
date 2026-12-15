@@ -143,6 +143,18 @@ describe("VideoClipWorkspace", () => {
     expect(screen.getByText("1920 × 1080 · 00:25.0")).toBeInTheDocument();
   });
 
+  it("requests the model only after valid video metadata is available", () => {
+    const onClipReady = vi.fn();
+    const { container } = render(<VideoClipWorkspace {...createProps()} onClipReady={onClipReady} />);
+    chooseFile(container, new File(["clip"], "short.mp4"));
+    loadMetadata(screen.getByLabelText("Selected source video") as HTMLVideoElement, 1);
+    expect(onClipReady).not.toHaveBeenCalled();
+    chooseFile(container, new File(["clip"], "long.mp4"));
+    expect(onClipReady).not.toHaveBeenCalled();
+    loadMetadata(screen.getByLabelText("Selected source video") as HTMLVideoElement, 25);
+    expect(onClipReady).toHaveBeenCalledOnce();
+  });
+
   it("uses the same file checks when dropping a single video", () => {
     render(<VideoClipWorkspace {...createProps()} />);
     const target = screen.getByRole("region", { name: "Show us three clear swings" });
@@ -393,7 +405,7 @@ describe("VideoClipWorkspace", () => {
     video.parentElement!.scrollIntoView = scroll;
     loadMetadata(video, 10);
     await user.click(screen.getByRole("button", { name: "Analyze selected 10.0s" }));
-    await user.click(await screen.findByRole("button", { name: "Rep 2" }));
+    await user.click(await screen.findByRole("button", { name: "Rep 2" }, { timeout: 5000 }));
     await user.click(screen.getByRole("button", { name: "Drive" }));
     await user.click(screen.getByRole("button", { name: /Show in video/ }));
     expect(video.currentTime).toBeCloseTo(2.1);

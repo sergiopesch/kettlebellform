@@ -26,6 +26,7 @@ import {
   VolumeX,
   X
 } from "lucide-react";
+import "./styles.css";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import framingExample from "./assets/demo-swing.webp";
 import { usePoseCoach, type CameraFacingMode } from "./hooks/usePoseCoach";
@@ -106,22 +107,25 @@ export default function App() {
   const [reviewTarget, setReviewTarget] = useState(0);
   const [cameraFacingMode, setCameraFacingMode] = useState<CameraFacingMode>("environment");
   const [replays, setReplays] = useState<Rep[] | null>(null);
-  const [clipOpen, setClipOpen] = useState(() => new URLSearchParams(location.search).get("view") === "clip");
+  const [initialView] = useState(() => new URLSearchParams(location.search).get("view"));
+  const [clipOpen, setClipOpen] = useState(initialView === "clip");
+  // A direct link to an example or the upload screen needs no pose engine.
+  // Once requested, keep that engine warm across workspace changes.
+  const [prepareModel, setPrepareModel] = useState(initialView !== "clip" && initialView !== "anatomy");
+  const requestModel = useCallback(() => setPrepareModel(true), []);
   const previousSourceRef = useRef<"camera" | "demo" | null>(null);
   const clipTriggerRef = useRef<HTMLButtonElement | null>(null);
   const restoreClipFocusRef = useRef(false);
   const closeSettings = useCallback(() => setSettingsOpen(false), []);
-  const openClip = useCallback(() => {
-    setWorkspace("clip");
-    setClipOpen(true);
-  }, []);
   const closeClip = useCallback(() => {
     setWorkspace("coach");
+    requestModel();
     restoreClipFocusRef.current = true;
     setClipOpen(false);
-  }, []);
+  }, [requestModel]);
 
   const coach = usePoseCoach(settings, anatomyLayers, {
+    prepareModel,
     target: reviewTarget,
     onComplete: setReplays
   });
@@ -130,8 +134,8 @@ export default function App() {
   useLayoutEffect(() => {
     if (readInitialRoute.current) return;
     readInitialRoute.current = true;
-    if (new URLSearchParams(window.location.search).get("view") === "anatomy") startDemo();
-  }, [startDemo]);
+    if (initialView === "anatomy") startDemo();
+  }, [initialView, startDemo]);
   const finishReview = useCallback(() => {
     const reps = getReplays();
     if (reps.length) {
@@ -152,15 +156,19 @@ export default function App() {
     }
   }, [labOpen, requestingCamera]);
 
-  const showSetup = () => {
-    setWorkspace("coach");
-    if (clipOpen) setClipOpen(false);
-    if (demo) {
-      endSession();
-    }
+  useEffect(() => {
+    document.title = "KB FORM · " + (clipOpen ? "Clip review" : labOpen ? "Swing lab" : "Live coach");
+  }, [clipOpen, labOpen]);
+
+  const showWorkspace = (view: "coach" | "clip") => {
+    if (view === "coach") requestModel();
+    setWorkspace(view);
+    setClipOpen(view === "clip");
+    if (demo) endSession();
     setReplays(null);
     document.documentElement.scrollTop = 0;
   };
+  const showSetup = () => showWorkspace("coach");
   const showExample = () => {
     if (labOpen) return;
     setClipOpen(false);
@@ -255,10 +263,7 @@ export default function App() {
               type="button"
               aria-pressed={clipOpen}
               onClick={() => {
-                if (!clipOpen) {
-                  showSetup();
-                  openClip();
-                }
+                if (!clipOpen) showWorkspace("clip");
               }}
             >
               <Film /> Analyze a clip
@@ -273,7 +278,7 @@ export default function App() {
             </button>
           </nav>
         )}
-        <div className="header-status" data-status={coach.modelStatus} role="status" aria-live="polite">
+        <div className="header-status" data-status={prepareModel ? coach.modelStatus : undefined} role="status" aria-live="polite">
           <span className="status-dot" aria-hidden="true" />
           <span>
             {labOpen
@@ -354,6 +359,7 @@ export default function App() {
               }
             >
               <VideoClipWorkspace
+                onClipReady={requestModel}
                 modelStatus={coach.modelStatus}
                 modelError={coach.modelError}
                 analyzeClip={coach.analyzeClip}

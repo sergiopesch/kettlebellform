@@ -487,8 +487,9 @@ function isFinitePose(landmarks: NormalizedLandmark[] | null, worldLandmarks: La
 export function usePoseCoach(
   settings: CoachSettings,
   anatomyLayers: AnatomyLayerState,
-  autoReview?: { target: number; onComplete: (reps: Rep[]) => void }
+  options?: { target: number; onComplete: (reps: Rep[]) => void; prepareModel?: boolean }
 ) {
+  const prepareModel = options?.prepareModel ?? true;
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const overlayRef = useRef<HTMLCanvasElement | null>(null);
   const workerRef = useRef<Worker | null>(null);
@@ -745,13 +746,14 @@ export function usePoseCoach(
   }, [source, stopCamera]);
 
   const reachedReviewTarget = useEffectEvent((reps: Rep[]) => {
-    if (!autoReview?.target || reps.length < autoReview.target) return false;
+    if (!options?.target || reps.length < options.target) return false;
     endSession();
-    autoReview.onComplete(reps);
+    options.onComplete(reps);
     return true;
   });
 
   useEffect(() => {
+    if (!prepareModel) return;
     let disposed = false;
 
     const startWorker = () => {
@@ -763,28 +765,32 @@ export function usePoseCoach(
       setModelError("");
       setModelDelegate(null);
 
-      const worker = new Worker(new URL("../workers/poseWorker.ts", import.meta.url), { type: "module" });
-      workerRef.current = worker;
-
-      const failWorker = (message: string) => {
-        if (disposed || workerRef.current !== worker) {
-          return;
-        }
+      const failWorker = (worker: Worker | null, message: string) => {
+        if (disposed || workerRef.current !== worker) return;
         activeClipRunRef.current?.cancel(false);
-        if (inFlightRef.current?.worker === worker) {
-          inFlightRef.current = null;
-        }
+        if (inFlightRef.current?.worker === worker) inFlightRef.current = null;
         modelReadyRef.current = false;
         stopCamera("");
         setModelDelegate(null);
         setModelStatus("error");
         setModelError(message);
         setClipBusy(false);
-        worker.onmessage = null;
-        worker.onerror = null;
-        worker.terminate();
-        workerRef.current = null;
+        if (worker) {
+          worker.onmessage = null;
+          worker.onerror = null;
+          worker.terminate();
+          workerRef.current = null;
+        }
       };
+
+      let worker: Worker;
+      try {
+        worker = new Worker(new URL("../workers/poseWorker.ts", import.meta.url), { type: "module" });
+      } catch {
+        failWorker(null, "This browser could not start on-device analysis. You can still explore the examples.");
+        return;
+      }
+      workerRef.current = worker;
 
       worker.onmessage = (event: MessageEvent<PoseWorkerResponse>) => {
         if (disposed || workerRef.current !== worker) {
@@ -814,7 +820,7 @@ export function usePoseCoach(
             }
           }
           if (message.fatal) {
-            failWorker(message.message);
+            failWorker(worker, message.message);
           }
           return;
         }
@@ -958,10 +964,14 @@ export function usePoseCoach(
       };
 
       worker.onerror = () => {
-        failWorker("The background pose engine stopped unexpectedly.");
+        failWorker(worker, "The background pose engine stopped unexpectedly.");
       };
 
-      worker.postMessage({ type: "initialize", preferCpu: preferCpuRef.current });
+      try {
+        worker.postMessage({ type: "initialize", preferCpu: preferCpuRef.current });
+      } catch {
+        failWorker(worker, "On-device analysis could not start. Reload the page to try again.");
+      }
     };
 
     restartWorkerRef.current = (expectedWorker) => {
@@ -1001,7 +1011,7 @@ export function usePoseCoach(
       }
       workerRef.current = null;
     };
-  }, [clearLiveCoachingState, releaseMatchingFrame, resetTracking, stopCamera, updateLivePoseState]);
+  }, [clearLiveCoachingState, prepareModel, releaseMatchingFrame, resetTracking, stopCamera, updateLivePoseState]);
 
   const cancelCalibration = useCallback(() => {
     calibrationStartedAtRef.current = 0;

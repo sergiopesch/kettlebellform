@@ -74,6 +74,7 @@ async function verifyAsset(name, extension, budget) {
 
 await verifyAsset("athlete", "glb", 750 * KIB);
 await verifyAsset("atlas", "bin", 5 * MIB);
+await verifyAsset("motion", "bin", 200 * KIB);
 
 // Vite shares identical frames (e.g. the two feet-down march poses).
 // Check the emitted content independently of its chosen filename.
@@ -204,11 +205,20 @@ if (initialScripts.length !== 1) {
   fail(`Expected one initial JavaScript entry, found ${initialScripts.length}.`);
 }
 
-const initialScriptPath = join(
-  DIST_ROOT,
-  initialScripts[0][1].replace(/^\.\//, "").replace(/^\//, "")
-);
-const initialScriptSize = (await stat(initialScriptPath)).size;
+// Module preloads are part of the cold visit even when a stable runtime
+// chunk can be reused across deployments.
+const initialFiles = new Set([initialScripts[0][1]]);
+for (const [link] of indexHtml.matchAll(/<link\b[^>]*>/g)) {
+  if (!/\brel=["']modulepreload["']/.test(link)) continue;
+  const href = link.match(/\bhref=["']([^"']+\.js)["']/)?.[1];
+  if (!href) fail("Expected a local JavaScript URL in modulepreload.");
+  initialFiles.add(href);
+}
+let initialScriptSize = 0;
+for (const src of initialFiles) {
+  const path = join(DIST_ROOT, src.replace(/^\.?\//, ""));
+  initialScriptSize += (await stat(path)).size;
+}
 if (initialScriptSize > budgets.initialJavaScript) {
   fail(
     `Initial JavaScript is ${formatBytes(initialScriptSize)}; budget is ${formatBytes(budgets.initialJavaScript)}.`
@@ -302,7 +312,7 @@ for (const source of ["/models/(.*)", "/vendor/(.*)"]) {
 }
 
 console.log(
-  `[build:verify] OK — entry ${formatBytes(initialScriptSize)}, largest JS ${formatBytes(
+  `[build:verify] OK — initial JS ${formatBytes(initialScriptSize)}, largest JS ${formatBytes(
     Math.max(...JavaScriptFiles.map(({ size }) => size))
   )}, voice pack ${formatBytes(totalCoachVoiceAudio)}, output ${formatBytes(totalOutput)}.`
 );

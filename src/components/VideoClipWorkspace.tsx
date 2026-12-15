@@ -19,7 +19,7 @@ import {
   Upload,
   X
 } from "lucide-react";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type {
   ClipAnalysisOptions,
   ClipAnalysisProgress,
@@ -44,12 +44,15 @@ import {
 import type { AnatomyLayerState } from "../types";
 import { POSE } from "../lib/landmarks";
 import { MAX_TRACKING_GAP_MS } from "../lib/swingAnalyzer";
-import SwingLab from "./SwingLab";
+import { ErrorBoundary } from "./ErrorBoundary";
 import { RepRecorder } from "../lib/repReview";
 import { KettlebellSwingLoader } from "./KettlebellSwingLoader";
 import "./ClipWorkspace.css";
 
+const SwingLab = lazy(() => import("./SwingLab"));
+
 type VideoClipWorkspaceProps = {
+  onClipReady?: () => void;
   modelStatus: ModelStatus;
   modelError: string;
   analyzeClip: (options: ClipAnalysisOptions) => Promise<ClipAnalysisRunResult>;
@@ -158,6 +161,7 @@ function isAbortError(error: unknown): boolean {
 }
 
 export default function VideoClipWorkspace({
+  onClipReady,
   modelStatus,
   modelError,
   analyzeClip,
@@ -317,6 +321,7 @@ export default function VideoClipWorkspace({
       releaseClip(metadataError);
       return;
     }
+    onClipReady?.();
     const nextTrim = clampTrimRange(0, Math.min(VIDEO_CLIP_LIMITS.maxSelectionSeconds, video.duration), video.duration);
     setTrim(nextTrim);
     setClip((current) => current ? {
@@ -325,7 +330,7 @@ export default function VideoClipWorkspace({
       width: video.videoWidth,
       height: video.videoHeight
     } : current);
-  }, [releaseClip]);
+  }, [onClipReady, releaseClip]);
 
   const onVideoError = useCallback(() => {
     const message = getVideoMediaErrorMessage(videoRef.current?.error ?? null);
@@ -878,7 +883,13 @@ export default function VideoClipWorkspace({
           </>
         )}
       </aside>
-      {review && review.reps.length > 0 && <SwingLab reps={review.reps} onShowFrame={showFrame} />}
+      {review && review.reps.length > 0 && (
+        <ErrorBoundary fallback={<p role="status">Swing lab unavailable. You can still review the video above.</p>}>
+          <Suspense fallback={<p role="status">Opening swing lab…</p>}>
+            <SwingLab reps={review.reps} onShowFrame={showFrame} />
+          </Suspense>
+        </ErrorBoundary>
+      )}
     </div>
   );
 }
